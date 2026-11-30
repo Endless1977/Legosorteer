@@ -17,7 +17,7 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 import bronnen
 import db
 
-VERSIE = "1.0.0"
+VERSIE = "1.0.1"
 POORT = int(os.environ.get("LEGOSORTEER_POORT", "5077"))
 INST_PAD = os.path.join(db.DATA, "instellingen.json")
 PDF_MAP = os.path.join(db.DATA, "bouwplannen")
@@ -31,6 +31,25 @@ STANDAARD = {
 GEHEIM = [k for k in STANDAARD if k.endswith(("_key", "_secret", "_token"))]
 
 app = Flask(__name__)
+LOG_PAD = os.path.join(db.DATA, "fouten.log")
+
+
+@app.errorhandler(Exception)
+def onverwachte_fout(e):
+    """Elke fout als leesbare melding naar de interface én naar data/fouten.log."""
+    import traceback
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return jsonify({"fout": f"{e.code}: {e.description}"}), e.code
+    tb = traceback.format_exc()
+    try:
+        os.makedirs(db.DATA, exist_ok=True)
+        with open(LOG_PAD, "a", encoding="utf-8") as f:
+            f.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} {request.method} {request.path}\n{tb}")
+    except OSError:
+        pass
+    print(tb)
+    return jsonify({"fout": f"{type(e).__name__}: {e}"}), 500
 con = db.verbind()
 db.init_eigen_tabellen(con)
 con_lock = db._lock
@@ -601,7 +620,11 @@ def instellingen():
 
 if __name__ == "__main__":
     url = f"http://127.0.0.1:{POORT}"
+    import platform
+    import sqlite3
     print(f"Legosorteer {VERSIE} draait op {url}  (Ctrl+C om te stoppen)")
+    print(f"Python {platform.python_version()} · SQLite {sqlite3.sqlite_version} · data: {db.DATA}")
+    print("Database:", "geladen" if db.catalogus_aanwezig(con) else "NOG NIET GELADEN - ga naar Instellingen › Database")
     if not os.environ.get("LEGOSORTEER_GEEN_BROWSER"):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     app.run(host="127.0.0.1", port=POORT, debug=False, threaded=True)

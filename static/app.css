@@ -265,3 +265,4 @@ input[type=checkbox]{accent-color:var(--cyaan)}
   .blokken{grid-template-columns:1fr}
   .bouw{grid-template-columns:80px 1fr}
 }
+.waarschuwing{border:1px solid var(--oranje);background:#2a1405cc;border-radius:9px;padding:10px 14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}

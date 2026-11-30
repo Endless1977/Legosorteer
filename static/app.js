@@ -21,7 +21,9 @@ async function api(url, opts = {}) {
     opts.headers = {"Content-Type": "application/json"};
     opts.body = JSON.stringify(opts.json);
   }
-  const r = await fetch(url, opts);
+  let r;
+  try { r = await fetch(url, opts); }
+  catch { throw new Error("Geen verbinding met Legosorteer. Staat het zwarte venster (start.bat) nog open?"); }
   let d;
   try { d = await r.json(); } catch { d = {}; }
   if (!r.ok) throw new Error(d.fout || `Fout ${r.status}`);
@@ -59,6 +61,7 @@ $$(".subtabs button").forEach(b => b.onclick = () => toonSub(b.dataset.sub));
 async function start() {
   STATUS = await api("/api/status");
   $("#melding-db").classList.toggle("verborgen", STATUS.catalogus);
+  $("#ms-geen-db").classList.toggle("verborgen", STATUS.catalogus);
   if (STATUS.catalogus) {
     [KLEUREN, THEMAS] = await Promise.all([api("/api/kleuren"), api("/api/themas")]);
     vulKleuren($("#bk-kleur"), KLEUREN);
@@ -194,7 +197,9 @@ async function herken(dataUrl) {
 
 /* ---------------------------------------------------------- mijn sets */
 $("#ms-toevoegen").onclick = async () => {
-  const nr = $("#ms-nummer").value.trim(); if (!nr) return;
+  const nr = $("#ms-nummer").value.trim();
+  if (!nr) { $("#ms-nummer").focus(); return toast("Typ eerst een setnummer, bijv. 6080 of 10497-1", true); }
+  if (!STATUS.catalogus) return toast("Nog geen database geladen – ga naar Instellingen › Database.", true);
   try {
     const r = await api("/api/mijnsets", {json: {set_num: nr, aantal: $("#ms-aantal").value, staat: $("#ms-staat").value}});
     if (r.toegevoegd.length) toast(`Toegevoegd: ${r.toegevoegd.join(", ")} – documentatie wordt opgezocht…`);
