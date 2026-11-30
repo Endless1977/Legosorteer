@@ -348,3 +348,10 @@ input[type=checkbox]{accent-color:var(--cyaan)}
   background:#000b;color:#fff;padding:2px 8px;border-radius:6px;font-size:11px;opacity:0;transition:.15s}
 .foto-plek.eigen-foto:hover::after{opacity:1}
 .foto-plek.eigen-foto img{object-fit:cover}
+
+/* tablet koppelen */
+.qr-rij{display:flex;gap:24px;flex-wrap:wrap;margin-top:12px}
+.qr-kaart{background:#06101f;border:1px solid #1d4677;border-radius:12px;padding:14px;max-width:360px}
+.qr-kaart .qr{background:#fff;border-radius:10px;padding:10px;width:220px;height:220px}
+.qr-kaart .qr svg{width:100%;height:100%}
+.qr-kaart code{word-break:break-all;font-size:12px}

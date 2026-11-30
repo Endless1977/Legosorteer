@@ -283,7 +283,15 @@ def brickognize(beeld_bytes, bestandsnaam="scan.jpg"):
                       headers=UA, timeout=40)
     r.raise_for_status()
     d = r.json()
-    return [{"bl_id": i.get("id"), "name": i.get("name"), "img": i.get("img_url"),
+    box = d.get("bounding_box") or {}
+    vak = None
+    try:
+        bw, bh = float(box.get("image_width") or 0), float(box.get("image_height") or 0)
+        if bw and bh:   # als fractie van het beeld, voor de kleurschatting in de browser
+            vak = [float(box["left"]) / bw, float(box["upper"]) / bh, float(box["right"]) / bw, float(box["lower"]) / bh]
+    except (KeyError, TypeError, ValueError):
+        vak = None
+    return [{"bl_id": i.get("id"), "name": i.get("name"), "img": i.get("img_url"), "vak": vak,
              "score": round(float(i.get("score", 0)) * 100, 1)} for i in d.get("items", [])[:6]]
 
 

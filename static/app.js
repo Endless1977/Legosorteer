@@ -48,7 +48,7 @@ function gaNaar(tab, sub) {
   if (sub) toonSub(sub);
   if (tab === "dashboard") laadDashboard();
   if (tab === "inventaris") { laadMijnSets(); laadBakken(); }
-  if (tab === "instellingen") { laadInstellingen(); toonDbStatus(); }
+  if (tab === "instellingen") { laadInstellingen(); toonDbStatus(); laadNetwerk(); }
   if (tab === "builder" && window.Builder) window.Builder.laad();
   window.scrollTo(0, 0);
 }
@@ -78,7 +78,7 @@ async function start() {
     $("#b-thema").insertAdjacentHTML("beforeend", opties);
     $("#bk-fam").insertAdjacentHTML("beforeend", Object.keys(FAMILIES).map(f => `<option>${f}</option>`).join(""));
   }
-  laadDashboard();
+  if (location.hash === "#builder") gaNaar("builder"); else laadDashboard();
 }
 
 function vulKleuren(sel, lijst, eerste = "Kleur…") {
@@ -620,6 +620,28 @@ $("#inst-form").onsubmit = async e => {
   [...f.elements].forEach(el => { if (el.name) d[el.name] = el.type === "checkbox" ? el.checked : el.value; });
   try { await api("/api/instellingen", {json: d}); STATUS = await api("/api/status"); toast("Instellingen opgeslagen"); } catch (x) { fout(x); }
 };
+async function laadNetwerk(post) {
+  let d;
+  try { d = await api("/api/netwerk", post ? {json: post} : {}); } catch (e) { $("#nw-info").textContent = e.message; return; }
+  $("#nw-aan").checked = d.aan;
+  $("#nw-herstart").classList.toggle("verborgen", !d.herstart_nodig);
+  if (!d.actief) {
+    $("#nw-info").innerHTML = d.aan ? "" : `<p class="hint">Staat uit: Legosorteer is nu alleen op deze pc te gebruiken.</p>`;
+    return;
+  }
+  const kaart = (titel, uitleg, qr, url) => url ? `<div class="qr-kaart"><h3>${titel}</h3><div class="qr">${qr}</div>
+      <p class="hint">${uitleg}</p><code>${esc(url)}</code></div>` : "";
+  $("#nw-info").innerHTML = `<p>Deze pc is bereikbaar op <b>${d.ips.map(esc).join(", ") || "?"}</b>. Scan een code met de camera van je tablet:</p>
+    <div class="qr-rij">
+      ${kaart("① Live camera (aanbevolen)", "Eerste keer geeft Chrome een waarschuwing over het certificaat: tik op <b>Geavanceerd › Doorgaan naar …</b>. Dat is je eigen pc. Daarna werkt de live camera.", d.qr_https, d.https_url)}
+      ${kaart("② Zonder waarschuwing", "Geen live beeld, wel de knop <b>Foto maken</b> met de camera-app van de tablet.", d.qr_http, d.http_url)}
+    </div>
+    <p class="hint">Tip: kies in Chrome <b>⋮ › Toevoegen aan startscherm</b>, dan staat de scanner als app op je tablet.</p>
+    <div class="formrij"><button class="knop donker klein" id="nw-sleutel">⟳ Nieuwe sleutel (ontkoppelt alle tablets)</button></div>`;
+  $("#nw-sleutel").onclick = () => confirm("Alle gekoppelde apparaten moeten daarna opnieuw de QR-code scannen. Doorgaan?") && laadNetwerk({nieuwe_sleutel: true});
+}
+$("#nw-aan").onchange = e => laadNetwerk({aan: e.target.checked});
+
 async function toonDbStatus() {
   STATUS = await api("/api/status");
   $("#db-status").textContent = STATUS.catalogus

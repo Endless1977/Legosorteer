@@ -611,10 +611,13 @@ def bak_toevoegen(con, part_num, color_id, aantal, bak=""):
     if bestaand:
         con.execute("UPDATE bak_onderdelen SET aantal=aantal+?, toegevoegd=? WHERE id=?",
                     (aantal, time.time(), bestaand[0]))
+        rij = bestaand[0]
     else:
-        con.execute("INSERT INTO bak_onderdelen(part_num,color_id,aantal,bak,toegevoegd) VALUES(?,?,?,?,?)",
-                    (part_num, color_id, aantal, bak, time.time()))
+        rij = con.execute("INSERT INTO bak_onderdelen(part_num,color_id,aantal,bak,toegevoegd) VALUES(?,?,?,?,?)",
+                          (part_num, color_id, aantal, bak, time.time())).lastrowid
     con.commit()
+    totaal = con.execute("SELECT aantal FROM bak_onderdelen WHERE id=?", (rij,)).fetchone()[0]
+    return rij, totaal
 
 
 def kleurfamilie(rgb, naam=""):

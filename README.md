@@ -21,6 +21,8 @@
 | **Handleidingen** | Van al je sets worden de officiële bouwinstructies (PDF) automatisch gedownload naar `data/bouwplannen/`: bij het toevoegen, bij het opstarten en met één knop in de Builder. Ook kun je een eigen PDF toevoegen. |
 | **Builder** | Lees de handleiding als echt papier op een snijmat: slepen om te schuiven, scrollen om te zoomen (rond de muis), Shift+scroll of rechts-slepen om te draaien, knijpen en draaien met twee vingers op een touchscreen. Vink stappen af met een dubbelklik of de ✓-modus, markeer pagina's als klaar en ga de volgende dag verder waar je was: pagina, zoom en draaiing worden onthouden. |
 
+| **Tablet-scanner** | Loop met je tablet of telefoon naar je bakken: camera op een steen, tik op ⌖, kies de herkende steen. De kleur wordt geschat uit het beeld, aantal en bak instellen en **In de bak**. Alles komt direct in de database op je pc. Ook stenen en sets zoeken, en de Builder werkt met aanraken (knijpen/draaien). |
+
 ### Slim matchen
 - **Vermiste stenen**: je stelt zelf in hoe compleet een set minimaal moet zijn (standaard 85%).
 - **Matrijsvarianten**: oude en nieuwe versies van hetzelfde onderdeel (bijv. `3062a`/`3062b`) tellen als gelijk.
@@ -40,6 +42,19 @@ Handmatig:
 pip install -r requirements.txt
 python legosorteer.py
 ```
+
+## Tablet of telefoon koppelen
+
+1. Zet op de pc **Instellingen › Tablet & telefoon › Bereikbaar in mijn thuisnetwerk** aan.
+2. Sluit het zwarte venster en start `start.bat` opnieuw. Windows vraagt of Python het netwerk mag gebruiken: kies **Privénetwerken** en klik **Toestaan**.
+3. Scan op de tablet een van de twee QR-codes:
+   - **Live camera** (https): de eerste keer waarschuwt Chrome over het certificaat. Tik op *Geavanceerd › Doorgaan naar …*: het certificaat is door je eigen pc gemaakt. Daarna heb je live camerabeeld.
+   - **Zonder waarschuwing** (http): geen live beeld, wel foto's maken met de camera-app van de tablet.
+4. Kies in Chrome **⋮ › Toevoegen aan startscherm**, dan staat de scanner als app op je tablet.
+
+Alleen apparaten die de QR-code hebben gescand komen erin (de code bevat een geheime sleutel). Met **Nieuwe sleutel** ontkoppel je alle apparaten in één keer. De pc en de tablet moeten op hetzelfde (wifi-)netwerk zitten.
+
+![Tablet-scanner](screenshots/tablet_scan.png)
 
 ## Database laden
 
@@ -94,6 +109,8 @@ Alle sleutels zijn optioneel en worden alleen lokaal opgeslagen (`data/instellin
 legosorteer.py   webserver + API (Flask)
 db.py            import van de Rebrickable-CSV's, zoeken, matching, bouwplan
 bronnen.py       LEGO, Brickset, BrickLink-prijsgids, ECB, Rebrickable API, Brickognize
+netwerk.py       thuisnetwerk: IP-adressen, eigen HTTPS-certificaat, QR-codes
+templates/scan.html, static/scan.js   tablet-scanner
 static/builder.js  handleiding-viewer (pdf.js, Apache-2.0, in static/vendor)
 templates/       interface
 static/          stijl, script, wapen

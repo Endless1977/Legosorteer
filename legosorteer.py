@@ -5,6 +5,7 @@ Start:  python legosorteer.py   (opent http://127.0.0.1:5077 in je browser)
 import base64
 import csv
 import mimetypes
+import secrets
 import io
 import json
 import os
@@ -13,17 +14,19 @@ import time
 import webbrowser
 import xml.etree.ElementTree as ET
 
-from flask import Flask, Response, jsonify, render_template, request, send_from_directory
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory
 
 import bronnen
 import db
+import netwerk
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("application/pdf", ".pdf")
 
-VERSIE = "1.3.0"
+VERSIE = "1.4.0"
 POORT = int(os.environ.get("LEGOSORTEER_POORT", "5077"))
+HTTPS_POORT = POORT + 1
 INST_PAD = os.path.join(db.DATA, "instellingen.json")
 PDF_MAP = os.path.join(db.DATA, "bouwplannen")
 FOTO_MAP = os.path.join(db.DATA, "fotos")
@@ -34,12 +37,43 @@ STANDAARD = {
     "bricklink_token": "", "bricklink_token_secret": "",
     "valuta": "EUR", "regio": "europe",
     "auto_documentatie": True, "auto_handleidingen": True, "lego_scrapen": True,
-    "prijsgids": True,
+    "prijsgids": True, "netwerk": False, "toegangssleutel": "",
 }
 GEHEIM = [k for k in STANDAARD if k.endswith(("_key", "_secret", "_token"))]
+INTERN = {"toegangssleutel"}   # niet via het instellingenformulier
 
 app = Flask(__name__)
 LOG_PAD = os.path.join(db.DATA, "fouten.log")
+
+
+def van_deze_pc():
+    return (request.remote_addr or "") in ("127.0.0.1", "::1", "localhost")
+
+
+@app.before_request
+def toegang():
+    """Andere apparaten in het netwerk hebben de sleutel uit de QR-code nodig (daarna onthouden via cookie)."""
+    if van_deze_pc():
+        return None
+    sleutel = inst()["toegangssleutel"]
+    gegeven = request.args.get("sleutel")
+    if gegeven and secrets.compare_digest(gegeven, sleutel):
+        doel = request.path if request.path != "/" else "/scan"
+        antwoord = redirect(doel)
+        # apart cookie voor http en https: een beveiligd cookie mag niet door een onbeveiligd worden overschreven
+        antwoord.set_cookie("legosorteer_s" if request.is_secure else "legosorteer", sleutel, max_age=400 * 86400,
+                            httponly=True, samesite="Lax", secure=request.is_secure)
+        return antwoord
+    for naam in ("legosorteer_s", "legosorteer"):
+        if secrets.compare_digest(request.cookies.get(naam, ""), sleutel):
+            return None
+    if request.path.startswith("/api/"):
+        return jsonify({"fout": "Geen toegang: scan de QR-code onder Instellingen › Tablet op je pc."}), 403
+    return Response("""<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+        <body style="background:#050b16;color:#e8f3ff;font-family:sans-serif;padding:30px;line-height:1.5">
+        <h2>Legosorteer</h2><p>Dit apparaat is nog niet gekoppeld.</p>
+        <p>Open op je pc <b>Instellingen › Tablet &amp; telefoon</b> en scan de QR-code met deze tablet.</p></body>""",
+                    status=403, mimetype="text/html")
 
 
 @app.errorhandler(Exception)
@@ -70,6 +104,9 @@ def inst():
             d.update(json.load(open(INST_PAD, encoding="utf-8")))
         except (OSError, ValueError):
             pass
+    if not d.get("toegangssleutel"):
+        d["toegangssleutel"] = secrets.token_urlsafe(9)
+        bewaar_inst(d)
     return d
 
 
@@ -97,9 +134,53 @@ def index():
     return render_template("index.html", versie=VERSIE)
 
 
+@app.route("/scan")
+def scan():
+    return render_template("scan.html", versie=VERSIE)
+
+
+@app.route("/manifest.webmanifest")
+def manifest():
+    return jsonify({
+        "name": "Legosorteer Scanner", "short_name": "Legosorteer", "start_url": "/scan", "scope": "/",
+        "display": "standalone", "orientation": "any", "background_color": "#050b16", "theme_color": "#0a1a30",
+        "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                  {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}],
+    })
+
+
+@app.route("/api/netwerk", methods=["GET", "POST"])
+def api_netwerk():
+    if not van_deze_pc():
+        return jsonify({"fout": "Alleen op de pc zelf"}), 403
+    i = inst()
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        if "aan" in d:
+            i["netwerk"] = b(d["aan"])
+        if b(d.get("nieuwe_sleutel")):
+            i["toegangssleutel"] = secrets.token_urlsafe(9)
+        bewaar_inst(i)
+    ips = netwerk.lan_ips()
+    ip = ips[0] if ips else None
+    actief = SERVER_INFO["netwerk"]
+    http_url = f"http://{ip}:{POORT}/scan?sleutel={i['toegangssleutel']}" if ip else None
+    https_url = f"https://{ip}:{HTTPS_POORT}/scan?sleutel={i['toegangssleutel']}" if ip and SERVER_INFO["https"] else None
+    return jsonify({
+        "aan": i["netwerk"], "actief": actief, "herstart_nodig": i["netwerk"] != actief,
+        "ips": ips, "poort": POORT, "https_poort": HTTPS_POORT if SERVER_INFO["https"] else None,
+        "http_url": http_url, "https_url": https_url,
+        "qr_http": netwerk.qr_svg(http_url) if http_url and actief else "",
+        "qr_https": netwerk.qr_svg(https_url) if https_url and actief else "",
+    })
+
+
 @app.route("/pdf/<path:pad>")
 def pdf(pad):
     return send_from_directory(PDF_MAP, pad)
+
+
+SERVER_INFO = {"netwerk": False, "https": False}
 
 
 # ------------------------------------------------------------------ eigen setfoto's
@@ -595,10 +676,12 @@ def bak_toevoegen():
             return jsonify({"fout": "Kies een kleur"}), 400
         kleur = int(kleur)
         aantal = int(d.get("aantal", 1))
-        db.bak_toevoegen(con, part, kleur, aantal, d.get("bak", ""))
-        kn = con.execute("SELECT name FROM colors WHERE id=?", (kleur,)).fetchone()
-        db.actie(con, "steen", f"{kn[0] if kn else ''} {p[0]}", f"{aantal}× {part}", db.part_img(con, part, kleur))
-    return jsonify({"ok": True, "part_num": part})
+        rij, totaal = db.bak_toevoegen(con, part, kleur, aantal, d.get("bak", ""))
+        kn = con.execute("SELECT name, rgb FROM colors WHERE id=?", (kleur,)).fetchone()
+        afb = db.part_img(con, part, kleur)
+        db.actie(con, "steen", f"{kn[0] if kn else ''} {p[0]}", f"{aantal}× {part}", afb)
+    return jsonify({"ok": True, "part_num": part, "id": rij, "totaal": totaal, "naam": p[0],
+                    "kleur": kn[0] if kn else "", "rgb": kn[1] if kn else "", "img": afb})
 
 
 @app.route("/api/bakken/<int:rij>", methods=["PUT", "DELETE"])
@@ -848,24 +931,50 @@ def instellingen():
     if request.method == "POST":
         d = request.get_json(silent=True) or {}
         for k, v in d.items():
-            if k not in STANDAARD:
+            if k not in STANDAARD or k in INTERN:
                 continue
             if k in GEHEIM and v == "••••••":
                 continue
             i[k] = v
         bewaar_inst(i)
-    return jsonify({k: ("••••••" if k in GEHEIM and v else v) for k, v in i.items()})
+    return jsonify({k: ("••••••" if k in GEHEIM and v else v) for k, v in i.items() if k not in INTERN})
+
+
+def start_https(host):
+    """Tweede server met HTTPS, zodat de browser op de tablet de live camera mag gebruiken."""
+    try:
+        cert = netwerk.certificaat(db.DATA, netwerk.lan_ips())
+        if not cert:
+            print("  (HTTPS niet beschikbaar: pakket 'cryptography' ontbreekt)")
+            return
+        import ssl
+        from werkzeug.serving import make_server
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(*cert)
+        srv = make_server(host, HTTPS_POORT, app, threaded=True, ssl_context=ctx)
+        SERVER_INFO["https"] = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    except Exception as e:  # noqa
+        print(f"  (HTTPS niet gestart: {e})")
 
 
 if __name__ == "__main__":
     url = f"http://127.0.0.1:{POORT}"
     import platform
     import sqlite3
+    i = inst()
+    host = "0.0.0.0" if i["netwerk"] else "127.0.0.1"
+    SERVER_INFO["netwerk"] = bool(i["netwerk"])
     print(f"Legosorteer {VERSIE} draait op {url}  (Ctrl+C om te stoppen)")
     print(f"Python {platform.python_version()} · SQLite {sqlite3.sqlite_version} · data: {db.DATA}")
     print("Database:", "geladen" if db.catalogus_aanwezig(con) else "NOG NIET GELADEN - ga naar Instellingen › Database")
-    if inst()["auto_handleidingen"] and db.catalogus_aanwezig(con):
+    if i["netwerk"]:
+        start_https(host)
+        for ip in netwerk.lan_ips():
+            print(f"Tablet/telefoon: http://{ip}:{POORT}/scan" + (f"  of  https://{ip}:{HTTPS_POORT}/scan" if SERVER_INFO["https"] else ""))
+        print("  Koppelen: Instellingen › Tablet & telefoon › scan de QR-code. Sta Python toe in de Windows-firewall (privénetwerk).")
+    if i["auto_handleidingen"] and db.catalogus_aanwezig(con):
         threading.Timer(4, download_alle_handleidingen).start()
     if not os.environ.get("LEGOSORTEER_GEEN_BROWSER"):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    app.run(host="127.0.0.1", port=POORT, debug=False, threaded=True)
+    app.run(host=host, port=POORT, debug=False, threaded=True)
