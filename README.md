@@ -1,0 +1,86 @@
+# Legosorteer
+
+**Scan • Herken • Bouw**: beheer je LEGO-sets en losse stenen, haal bouwplannen op en ontdek welke sets je nog kunt bouwen uit je bakken, ook als er door de jaren heen stenen kwijt zijn geraakt.
+
+![Dashboard](screenshots/dashboard.png)
+
+## Wat kan het?
+
+| Onderdeel | Wat het doet |
+|---|---|
+| **Mijn sets** | Typ een setnummer (bijv. `6080` of `10497-1`, meerdere tegelijk mag). De app zoekt automatisch de bouwinstructies, de waarde en de zeldzaamheid op. |
+| **Mijn bakken** | Voer losse stenen in via partnummer, element-ID (het nummer op Pick a Brick / zakjes) of naam. Bij elke steen staan de kleuren waarin hij echt voorkomt bovenaan. Je kunt ook een lijst importeren (Rebrickable CSV of BrickLink XML) of een set "uit elkaar halen" naar je bakken. |
+| **Zoeken** | Zoek op trefwoorden, setnummer, thema/genre (alle ±500 Rebrickable-thema's), jaar en aantal stenen. |
+| **Bouwen** | Vergelijkt al je bakken met ruim 20.000 sets en toont welke je (bijna) kunt bouwen, met het percentage dat compleet is en hoeveel stenen er ontbreken. |
+| **Bouwplan** | Rekent uit welke sets je **tegelijk** kunt bouwen zonder een steen dubbel te gebruiken. |
+| **Ontbrekend** | Per set de lijst met ontbrekende stenen, te exporteren als BrickLink wanted list (XML) of Rebrickable CSV om ze bij te bestellen. |
+| **Scanner** | Camera of foto: de steen wordt herkend via Brickognize en met één klik in je bak gezet. |
+| **Uniek / waarde** | Telt onderdelen die in geen enkele andere set voorkomen en geeft een zeldzaamheidsscore. Met BrickLink-sleutels krijg je ook de gemiddelde verkoopprijs (nieuw en gebruikt) en het aanbod. |
+
+### Slim matchen
+- **Vermiste stenen**: je stelt zelf in hoe compleet een set minimaal moet zijn (standaard 85%).
+- **Matrijsvarianten**: oude en nieuwe versies van hetzelfde onderdeel (bijv. `3062a`/`3062b`) tellen als gelijk.
+- **Kleur negeren**: handig om te zien welke modellen je kunt bouwen in je eigen kleuren.
+- **Meest voor de hand liggend**: sets die je zelf hebt (gehad) en sets die een groot deel van je bakken verklaren komen bovenaan.
+- Losse-stenendoosjes (Supplemental, Bulk Bricks, Service Packs) worden standaard verborgen.
+
+## Installatie (Windows)
+
+1. Installeer [Python](https://www.python.org/downloads/) (3.10 of nieuwer).
+2. Download deze repo (groene knop **Code → Download ZIP**) en pak hem uit.
+3. Dubbelklik op **`start.bat`**. De eerste keer worden de benodigde pakketten geïnstalleerd, daarna opent de app in je browser op <http://127.0.0.1:5077>.
+
+Handmatig:
+
+```bash
+pip install -r requirements.txt
+python legosorteer.py
+```
+
+## Database laden
+
+De app gebruikt de openbare CSV-bestanden van **[rebrickable.com/downloads](https://rebrickable.com/downloads/)** (sets, onderdelen, kleuren, inventarissen). Ga naar **Instellingen › Database** en kies één van de drie manieren:
+
+1. **Archief uploaden**: `all_downloads.zip` of `.tar.gz` (of losse `.csv`/`.csv.gz` bestanden).
+2. **Map op je pc**: de map waarin je de CSV's hebt gezet.
+3. **Online bijwerken**: de app haalt de nieuwste versie zelf op.
+
+Het importeren duurt ongeveer een halve minuut. Daarna werkt alles lokaal en snel. Je eigen sets en bakken blijven bewaard als je de database bijwerkt.
+
+## Bronnen
+
+| Bron | Waarvoor | Sleutel nodig? |
+|---|---|---|
+| Rebrickable (CSV) | catalogus, inventarissen, kleuren, koppeling naar BrickLink-nummers | nee |
+| LEGO.com | officiële bouwinstructies (PDF), optioneel opslaan op schijf | nee |
+| Brickognize | steen herkennen van camerabeeld | nee |
+| Brickset | extra instructielinks, adviesprijs, beschikbaarheid | gratis sleutel |
+| BrickLink | marktwaarde en aanbod | gratis API-toegang (consumer key + token) |
+| Rebrickable API | alternatieve bouwwerken met dezelfde set | gratis sleutel |
+
+Alle sleutels zijn optioneel en worden alleen lokaal opgeslagen (`data/instellingen.json`). De app legt geen verbinding met gebruikersaccounts.
+
+> **BrickLink-tip:** bij het aanmaken van een token vraagt BrickLink om een IP-adres. Vul je eigen publieke IP in, of `0.0.0.0` voor alle adressen.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Mijn sets](screenshots/mijn_sets.png) | ![Bakken](screenshots/bakken.png) |
+| ![Zoeken](screenshots/zoeken.png) | ![Bouwen](screenshots/bouwen.png) |
+| ![Ontbrekend](screenshots/ontbrekend.png) | ![Set-detail](screenshots/set_detail.png) |
+
+## Bestanden
+
+```
+legosorteer.py   webserver + API (Flask)
+db.py            import van de Rebrickable-CSV's, zoeken, matching, bouwplan
+bronnen.py       LEGO, Brickset, BrickLink, Rebrickable API, Brickognize
+templates/       interface
+static/          stijl, script, wapen
+data/            database, instellingen, opgeslagen PDF's (niet in git)
+```
+
+---
+LEGO® is een handelsmerk van de LEGO Group, die deze app niet sponsort of goedkeurt. Catalogusgegevens: [Rebrickable](https://rebrickable.com).
+Gemaakt door **ENDLESS**.

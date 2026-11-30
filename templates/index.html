@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legosorteer</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='5' fill='%23d01012'/><circle cx='10' cy='10' r='5' fill='%23ff3b3d'/><circle cx='22' cy='10' r='5' fill='%23ff3b3d'/><circle cx='10' cy='22' r='5' fill='%23ff3b3d'/><circle cx='22' cy='22' r='5' fill='%23ff3b3d'/></svg>">
+<link rel="stylesheet" href="/static/app.css?v={{ versie }}">
+</head>
+<body>
+<header class="kop">
+  <div class="merk">
+    <div class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div>
+      <h1>Legosorteer</h1>
+      <div class="ondertitel">Scan <b>•</b> Herken <b>•</b> Bouw</div>
+    </div>
+  </div>
+  <nav class="tabs">
+    <button data-tab="dashboard" class="actief"><span class="ic">⌂</span>Dashboard</button>
+    <button data-tab="inventaris"><span class="ic">▦</span>Inventaris</button>
+    <button data-tab="zoeken"><span class="ic">⌕</span>Zoeken</button>
+    <button data-tab="bouwen"><span class="ic">⚒</span>Bouwen</button>
+    <button data-tab="instellingen"><span class="ic">⚙</span>Instellingen</button>
+    <button data-tab="info"><span class="ic">i</span>Info</button>
+  </nav>
+  <img class="wapen" src="/static/wapen.png" alt="Wapen ENDLESS" title="ENDLESS">
+</header>
+
+<div id="melding-db" class="banier verborgen">
+  Nog geen Rebrickable-database geladen. <button class="knop klein" data-ga="instellingen">Database importeren</button>
+</div>
+
+<main>
+<!-- ================================================================ DASHBOARD -->
+<section id="tab-dashboard" class="tab zichtbaar">
+  <div class="dash">
+    <div class="paneel besturing">
+      <h2><span class="driehoek">▶</span> Besturing</h2>
+      <button class="knop groot" id="start-match"><span>▶</span> Start Matchen</button>
+      <div class="rij2">
+        <button class="knop donker" data-ga="inventaris" data-sub="bakken">＋ Steen</button>
+        <button class="knop donker" data-ga="inventaris" data-sub="sets">＋ Set</button>
+      </div>
+      <hr>
+      <label class="kopje"><span class="kubus">◈</span> Match modus</label>
+      <select id="d-modus">
+        <option value="kleur">Op kleur</option>
+        <option value="negeer">Kleur negeren</option>
+      </select>
+      <label class="schakel"><span>Ook matrijsvarianten <i class="info" title="Oude en nieuwe versies van hetzelfde onderdeel (bijv. 3062a/3062b) tellen als gelijk">i</i></span><input type="checkbox" id="d-varianten" checked><b></b></label>
+      <label class="schakel"><span>Minifiguren meetellen</span><input type="checkbox" id="d-fig"><b></b></label>
+      <label class="schakel"><span>Verberg stenenpakketten <i class="info" title="Supplemental-, Bulk Bricks- en Service-doosjes overslaan">i</i></span><input type="checkbox" id="d-pakket" checked><b></b></label>
+      <label class="kopje klein">Minimaal compleet: <b id="d-min-label">85%</b></label>
+      <input type="range" id="d-min" min="40" max="100" value="85">
+    </div>
+
+    <div class="paneel scanner">
+      <div class="hoek lb"></div><div class="hoek rb"></div><div class="hoek lo"></div><div class="hoek ro"></div>
+      <div class="cam-status"><span class="led" id="cam-led"></span>Camera: <b id="cam-tekst">Uit</b></div>
+      <div class="cam-res" id="cam-res">—</div>
+      <video id="cam" playsinline muted></video>
+      <img id="cam-foto" class="verborgen" alt="">
+      <div class="cam-leeg" id="cam-leeg">
+        <div class="leeg-steen"></div>
+        <p>Leg een steen onder de camera en laat hem herkennen,<br>of upload een foto.</p>
+      </div>
+      <div class="kader"></div>
+      <div class="cam-knoppen">
+        <button class="knop donker" id="cam-aan">◉ Camera aan</button>
+        <button class="knop" id="cam-herken" disabled>⌖ Herken</button>
+        <label class="knop donker">⇪ Foto<input type="file" id="cam-upload" accept="image/*" hidden></label>
+      </div>
+      <div class="herken-lijst verborgen" id="herken-lijst"></div>
+    </div>
+
+    <div class="paneel status">
+      <h2><span class="balkjes">▮▮▮</span> Bouw Status</h2>
+      <div class="status-boven">
+        <div class="ring" id="ring">
+          <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" class="ring-achter"/><circle cx="60" cy="60" r="50" class="ring-voor" id="ring-voor"/></svg>
+          <div class="ring-tekst"><b id="ring-pct">0%</b></div>
+          <div class="ring-label" id="ring-label">Beste match</div>
+        </div>
+        <div class="stats">
+          <div class="stat"><span class="st-ic oranje">▦</span><div><small>Stenen in bakken</small><b id="s-stenen">0</b></div></div>
+          <div class="stat"><span class="st-ic groen">✓</span><div><small>Mijn sets</small><b id="s-sets">0</b></div></div>
+          <div class="stat"><span class="st-ic wit">€</span><div><small>Waarde (gebruikt)</small><b id="s-waarde">—</b></div></div>
+        </div>
+      </div>
+      <h3>Aantal per kleur</h3>
+      <div id="kleur-balken" class="kleur-balken"></div>
+    </div>
+
+    <div class="paneel bakken-paneel">
+      <h2><span class="bak-ic">▤</span> Sorteerbakken</h2>
+      <div class="bakken" id="bakken"></div>
+    </div>
+
+    <div class="paneel laatste">
+      <h2><span class="vink">✓</span> Laatste Actie</h2>
+      <div class="laatste-in" id="laatste"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ INVENTARIS -->
+<section id="tab-inventaris" class="tab">
+  <div class="subtabs">
+    <button data-sub="sets" class="actief">Mijn sets</button>
+    <button data-sub="bakken">Mijn bakken (losse stenen)</button>
+  </div>
+
+  <div class="sub" id="sub-sets">
+    <div class="paneel">
+      <h2>Set toevoegen</h2>
+      <div class="formrij">
+        <input id="ms-nummer" placeholder="Setnummer(s), bijv. 6080 of 10497-1, 31120" class="breed">
+        <input id="ms-aantal" type="number" value="1" min="1" class="smal" title="Aantal">
+        <select id="ms-staat"><option value="gebouwd">Gebouwd</option><option value="in doos">In doos</option><option value="nieuw (sealed)">Nieuw (sealed)</option><option value="uit elkaar">Uit elkaar</option><option value="incompleet">Incompleet</option></select>
+        <button class="knop" id="ms-toevoegen">＋ Toevoegen</button>
+      </div>
+      <p class="hint">Na toevoegen zoekt de app automatisch bouwplannen, waarde en zeldzaamheid op (zie Instellingen).</p>
+    </div>
+    <div class="sets-grid" id="mijnsets"></div>
+  </div>
+
+  <div class="sub verborgen" id="sub-bakken">
+    <div class="paneel">
+      <h2>Steen toevoegen</h2>
+      <div class="formrij">
+        <div class="autocomplete breed">
+          <input id="bk-part" placeholder="Partnummer, element-ID of naam (bijv. 3001, 300121, 'brick 2 x 4')" autocomplete="off">
+          <div class="ac-lijst verborgen" id="bk-ac"></div>
+        </div>
+        <select id="bk-kleur" class="kleurkeuze"><option value="">Kleur…</option></select>
+        <input id="bk-aantal" type="number" value="1" min="1" class="smal" title="Aantal">
+        <input id="bk-bak" placeholder="Bak (optioneel)" class="smal2">
+        <button class="knop" id="bk-toevoegen">＋ In bak</button>
+      </div>
+      <div class="bk-voorbeeld" id="bk-voorbeeld"></div>
+      <div class="formrij acties">
+        <label class="knop donker">⇪ Lijst importeren (CSV / BrickLink XML)<input type="file" id="bk-import" accept=".csv,.xml,.txt" hidden></label>
+        <button class="knop donker" id="bk-uitset">⇲ Set uit elkaar → bakken</button>
+        <button class="knop rood" id="bk-leeg">✕ Alle bakken legen</button>
+      </div>
+    </div>
+    <div class="paneel">
+      <div class="formrij">
+        <input id="bk-filter" placeholder="Filter op nummer, naam of kleur" class="breed">
+        <select id="bk-fam"><option value="">Alle kleurbakken</option></select>
+        <span class="teller" id="bk-teller"></span>
+      </div>
+      <div class="tabel-wrap"><table class="tabel" id="bk-tabel">
+        <thead><tr><th></th><th>Onderdeel</th><th>Naam</th><th>Kleur</th><th>Bak</th><th>Aantal</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ ZOEKEN -->
+<section id="tab-zoeken" class="tab">
+  <div class="paneel">
+    <h2>Sets zoeken</h2>
+    <div class="formrij">
+      <input id="z-q" placeholder="Trefwoorden of setnummer (bijv. castle, galaxy explorer, 6080)" class="breed">
+      <select id="z-thema" class="thema"><option value="">Alle thema's / genres</option></select>
+    </div>
+    <div class="formrij">
+      <label>Jaar <input id="z-van" type="number" placeholder="van" class="smal"> – <input id="z-tot" type="number" placeholder="tot" class="smal"></label>
+      <label>Stenen <input id="z-min" type="number" placeholder="min" class="smal"> – <input id="z-max" type="number" placeholder="max" class="smal"></label>
+      <button class="knop" id="z-zoek">⌕ Zoeken</button>
+      <span class="teller" id="z-teller"></span>
+    </div>
+  </div>
+  <div class="sets-grid" id="z-resultaten"></div>
+  <div class="meer"><button class="knop donker verborgen" id="z-meer">Meer laden</button></div>
+</section>
+
+<!-- ================================================================ BOUWEN -->
+<section id="tab-bouwen" class="tab">
+  <div class="paneel">
+    <h2>Wat kan ik bouwen met mijn bakken?</h2>
+    <div class="formrij">
+      <select id="b-modus"><option value="kleur">Kleur moet kloppen</option><option value="negeer">Kleur negeren</option></select>
+      <label class="check"><input type="checkbox" id="b-varianten" checked> Matrijsvarianten gelijk</label>
+      <label class="check"><input type="checkbox" id="b-fig"> Minifiguren meetellen</label>
+      <label class="check"><input type="checkbox" id="b-pakket" checked> Verberg stenenpakketten</label>
+      <label class="check"><input type="checkbox" id="b-eigen"> Alleen mijn sets</label>
+    </div>
+    <div class="formrij">
+      <label>Minimaal compleet <input type="range" id="b-min" min="40" max="100" value="85"> <b id="b-min-label">85%</b></label>
+      <label>Min. stenen per set <input id="b-minstuks" type="number" value="25" class="smal"></label>
+      <select id="b-thema" class="thema"><option value="">Alle thema's</option></select>
+      <button class="knop" id="b-start">▶ Start Matchen</button>
+      <button class="knop donker" id="b-plan" disabled>⧉ Bouwplan: wat kan tegelijk?</button>
+    </div>
+    <p class="hint" id="b-info">Vermiste stenen door de jaren heen worden meegenomen: sets die bijna compleet zijn verschijnen ook, met het aantal ontbrekende stenen.</p>
+  </div>
+  <div class="paneel verborgen" id="b-plan-paneel"></div>
+  <div class="bouw-lijst" id="b-resultaten"></div>
+</section>
+
+<!-- ================================================================ INSTELLINGEN -->
+<section id="tab-instellingen" class="tab">
+  <div class="kolommen">
+    <div class="paneel">
+      <h2>Database (Rebrickable)</h2>
+      <p>De app gebruikt de openbare CSV-bestanden van <a href="https://rebrickable.com/downloads/" target="_blank">rebrickable.com/downloads</a>. Alles draait daarna lokaal.</p>
+      <p class="status-regel" id="db-status">—</p>
+      <div class="voortgang verborgen" id="db-voortgang"><div class="vg-balk"><i id="db-vg-balk"></i></div><span id="db-vg-tekst"></span></div>
+      <h3>1. Archief uploaden</h3>
+      <p class="hint">Kies <code>all_downloads.zip</code> of <code>.tar.gz</code> (of losse .csv/.csv.gz bestanden).</p>
+      <div class="formrij"><label class="knop">⇪ Kies bestand(en)<input type="file" id="db-bestand" accept=".zip,.gz,.tgz,.csv" multiple hidden></label></div>
+      <h3>2. Of: map op deze pc</h3>
+      <div class="formrij"><input id="db-map" placeholder="bijv. D:\Downloads\rebrickable" class="breed"><button class="knop donker" id="db-map-knop">Importeer uit map</button></div>
+      <h3>3. Of: vers downloaden van Rebrickable</h3>
+      <div class="formrij"><button class="knop donker" id="db-online">⟳ Database online bijwerken</button></div>
+    </div>
+    <div class="paneel">
+      <h2>Bronnen (optioneel)</h2>
+      <p class="hint">Zonder sleutels werkt alles behalve waarde en extra PDF-links. LEGO-bouwinstructies worden zonder sleutel van lego.com gehaald.</p>
+      <form id="inst-form" autocomplete="off">
+        <label class="schakel"><span>Bouwinstructies van LEGO.com ophalen</span><input type="checkbox" name="lego_scrapen"><b></b></label>
+        <label class="schakel"><span>Automatisch documentatie zoeken bij nieuwe set</span><input type="checkbox" name="auto_documentatie"><b></b></label>
+        <label class="schakel"><span>PDF's meteen opslaan op schijf</span><input type="checkbox" name="auto_pdf"><b></b></label>
+        <h3>Brickset <a href="https://brickset.com/tools/webservices/requestkey" target="_blank">sleutel aanvragen</a></h3>
+        <input name="brickset_key" placeholder="Brickset API key">
+        <h3>BrickLink (waarde) <a href="https://www.bricklink.com/v2/api/register_consumer.page" target="_blank">API-toegang</a></h3>
+        <input name="bricklink_consumer_key" placeholder="Consumer key">
+        <input name="bricklink_consumer_secret" placeholder="Consumer secret">
+        <input name="bricklink_token" placeholder="Token value">
+        <input name="bricklink_token_secret" placeholder="Token secret">
+        <div class="formrij">
+          <label>Valuta <select name="valuta"><option>EUR</option><option>USD</option><option>GBP</option></select></label>
+          <label>Regio <select name="regio"><option value="europe">Europa</option><option value="north_america">Noord-Amerika</option><option value="asia">Azië</option></select></label>
+        </div>
+        <h3>Rebrickable API (alternatieve bouwwerken) <a href="https://rebrickable.com/api/" target="_blank">sleutel</a></h3>
+        <input name="rebrickable_key" placeholder="Rebrickable API key">
+        <div class="formrij"><button class="knop" type="submit">✓ Opslaan</button></div>
+      </form>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ INFO -->
+<section id="tab-info" class="tab">
+  <div class="paneel info-paneel">
+    <img src="/static/wapen.png" alt="Wapen" class="info-wapen">
+    <div>
+      <h2>Legosorteer <small>v{{ versie }}</small></h2>
+      <p>Beheer je LEGO-sets en losse stenen, vind bouwplannen en ontdek welke sets je nog kunt bouwen uit je bakken.</p>
+      <h3>Bronnen</h3>
+      <ul>
+        <li><b>Rebrickable</b> – catalogus van sets, onderdelen, kleuren en inventarissen (CSV-dumps, lokaal).</li>
+        <li><b>LEGO.com</b> – officiële bouwinstructies (PDF).</li>
+        <li><b>Brickset</b> – extra instructielinks, adviesprijs en beschikbaarheid (optioneel).</li>
+        <li><b>BrickLink</b> – marktwaarde en aanbod (optioneel).</li>
+        <li><b>Brickognize</b> – onderdeel herkennen via de camera.</li>
+      </ul>
+      <p class="hint">LEGO® is een handelsmerk van de LEGO Group, die deze app niet sponsort of goedkeurt.</p>
+      <p class="hint">Gemaakt door ENDLESS – <a href="https://github.com/Endless1977/Legosorteer" target="_blank">github.com/Endless1977/Legosorteer</a></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- set-detail -->
+<div class="modal verborgen" id="modal"><div class="modal-in paneel"><button class="sluit" id="modal-sluit">✕</button><div id="modal-inhoud"></div></div></div>
+<div class="toast verborgen" id="toast"></div>
+
+<script src="/static/app.js?v={{ versie }}"></script>
+</body>
+</html>

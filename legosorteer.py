@@ -1,0 +1,607 @@
+"""Legosorteer - Scan • Herken • Bouw
+
+Start:  python legosorteer.py   (opent http://127.0.0.1:5077 in je browser)
+"""
+import base64
+import csv
+import io
+import json
+import os
+import threading
+import time
+import webbrowser
+import xml.etree.ElementTree as ET
+
+from flask import Flask, Response, jsonify, render_template, request, send_from_directory
+
+import bronnen
+import db
+
+VERSIE = "1.0.0"
+POORT = int(os.environ.get("LEGOSORTEER_POORT", "5077"))
+INST_PAD = os.path.join(db.DATA, "instellingen.json")
+PDF_MAP = os.path.join(db.DATA, "bouwplannen")
+STANDAARD = {
+    "brickset_key": "", "rebrickable_key": "",
+    "bricklink_consumer_key": "", "bricklink_consumer_secret": "",
+    "bricklink_token": "", "bricklink_token_secret": "",
+    "valuta": "EUR", "regio": "europe",
+    "auto_documentatie": True, "auto_pdf": False, "lego_scrapen": True,
+}
+GEHEIM = [k for k in STANDAARD if k.endswith(("_key", "_secret", "_token"))]
+
+app = Flask(__name__)
+con = db.verbind()
+db.init_eigen_tabellen(con)
+con_lock = db._lock
+
+
+def inst():
+    d = dict(STANDAARD)
+    if os.path.exists(INST_PAD):
+        try:
+            d.update(json.load(open(INST_PAD, encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+    return d
+
+
+def bewaar_inst(d):
+    os.makedirs(db.DATA, exist_ok=True)
+    json.dump(d, open(INST_PAD, "w", encoding="utf-8"), indent=2)
+
+
+def vereist_catalogus():
+    if not db.catalogus_aanwezig(con):
+        return jsonify({"fout": "Nog geen database. Ga naar Instellingen › Database en importeer de Rebrickable-bestanden."}), 409
+    return None
+
+
+def b(v, standaard=False):
+    if v is None:
+        return standaard
+    return str(v).lower() in ("1", "true", "ja", "on", "yes")
+
+
+# ------------------------------------------------------------------ pagina's
+
+@app.route("/")
+def index():
+    return render_template("index.html", versie=VERSIE)
+
+
+@app.route("/pdf/<path:pad>")
+def pdf(pad):
+    return send_from_directory(PDF_MAP, pad)
+
+
+# ------------------------------------------------------------------ status / database
+
+@app.route("/api/status")
+def status():
+    with con_lock:
+        aanwezig = db.catalogus_aanwezig(con)
+        i = inst()
+        return jsonify({
+            "versie": VERSIE, "catalogus": aanwezig,
+            "catalogus_datum": db.meta(con, "catalogus_datum"),
+            "sets": db.tel(con, "sets") if aanwezig else 0,
+            "onderdelen": db.tel(con, "parts") if aanwezig else 0,
+            "import": db.voortgang,
+            "bronnen": {"brickset": bool(i["brickset_key"]), "rebrickable": bool(i["rebrickable_key"]),
+                        "bricklink": bronnen.bricklink_ingesteld(i), "lego": i["lego_scrapen"]},
+        })
+
+
+@app.route("/api/db/archief", methods=["POST"])
+def db_archief():
+    f = request.files.get("bestand")
+    if not f:
+        return jsonify({"fout": "Geen bestand ontvangen"}), 400
+    os.makedirs(db.DATA, exist_ok=True)
+    naam = f.filename.lower()
+    if naam.endswith(".csv") or naam.endswith(".csv.gz"):
+        os.makedirs(db.DOWNLOADS, exist_ok=True)
+        f.save(os.path.join(db.DOWNLOADS, os.path.basename(f.filename)))
+        return jsonify({"ok": True, "los": True})
+    pad = os.path.join(db.DATA, "upload_" + ("archief.zip" if naam.endswith(".zip") else "archief.tar.gz"))
+    f.save(pad)
+    threading.Thread(target=db.importeer, kwargs={"archief": pad}, daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/db/importeer", methods=["POST"])
+def db_importeer():
+    d = request.get_json(silent=True) or {}
+    kw = {"online": b(d.get("online"))}
+    if d.get("map"):
+        kw["map_lokaal"] = d["map"]
+    threading.Thread(target=db.importeer, kwargs=kw, daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/themas")
+def api_themas():
+    if (f := vereist_catalogus()):
+        return f
+    with con_lock:
+        return jsonify(db.themas(con))
+
+
+@app.route("/api/kleuren")
+def api_kleuren():
+    if (f := vereist_catalogus()):
+        return f
+    with con_lock:
+        k = db.kleuren(con)
+    for x in k:
+        x["familie"] = db.kleurfamilie(x["rgb"], x["name"])
+    return jsonify(k)
+
+
+# ------------------------------------------------------------------ sets
+
+@app.route("/api/sets/zoek")
+def api_zoek():
+    if (f := vereist_catalogus()):
+        return f
+    a = request.args
+    with con_lock:
+        return jsonify(db.zoek_sets(con, a.get("q", ""), a.get("thema") or None, a.get("jaar_van"),
+                                    a.get("jaar_tot"), a.get("min_stuks"), a.get("max_stuks"),
+                                    int(a.get("pagina", 0))))
+
+
+@app.route("/api/set/<set_num>")
+def api_set(set_num):
+    if (f := vereist_catalogus()):
+        return f
+    set_num = db.set_num_norm(set_num)
+    with con_lock:
+        info = db.set_info(con, set_num)
+        if not info:
+            return jsonify({"fout": f"Set {set_num} niet gevonden"}), 404
+        info["onderdelen"] = db.set_onderdelen(con, set_num)
+        info["lokaal"] = db.uniekheid_lokaal(con, set_num)
+        bl = con.execute("SELECT ext_id FROM set_mappings WHERE set_num=? AND ext_system='BL'", (set_num,)).fetchone()
+        info["links"] = bronnen.links(set_num, bl[0] if bl else None)
+        info["extern"] = db.cache_get(con, "extern:" + set_num, 7 * 86400)
+    info["pdfs_lokaal"] = lokale_pdfs(set_num)
+    return jsonify(info)
+
+
+def lokale_pdfs(set_num):
+    m = os.path.join(PDF_MAP, set_num)
+    if not os.path.isdir(m):
+        return []
+    return [f"/pdf/{set_num}/{f}" for f in sorted(os.listdir(m)) if f.lower().endswith(".pdf")]
+
+
+def haal_extern(set_num, pdfs_opslaan=False):
+    """Bouwplannen, waarde en zeldzaamheid ophalen bij alle ingestelde bronnen."""
+    i = inst()
+    with con_lock:
+        info = db.set_info(con, set_num)
+        lokaal = db.uniekheid_lokaal(con, set_num)
+        bl = con.execute("SELECT ext_id FROM set_mappings WHERE set_num=? AND ext_system='BL'", (set_num,)).fetchone()
+    bl_id = bl[0] if bl else set_num
+    uit = {"instructies": [], "fouten": {}, "opgehaald": time.strftime("%Y-%m-%d %H:%M")}
+    if i["lego_scrapen"]:
+        try:
+            uit["instructies"] += bronnen.lego_instructies(set_num)
+        except Exception as e:  # noqa
+            uit["fouten"]["LEGO"] = str(e)
+    if i["brickset_key"]:
+        try:
+            bekend = {x["url"] for x in uit["instructies"]}
+            uit["instructies"] += [x for x in bronnen.brickset_instructies(i["brickset_key"], set_num)
+                                   if x["url"] not in bekend]
+        except Exception as e:  # noqa
+            uit["fouten"]["Brickset instructies"] = str(e)
+        try:
+            uit["brickset"] = bronnen.brickset_set(i["brickset_key"], set_num)
+        except Exception as e:  # noqa
+            uit["fouten"]["Brickset"] = str(e)
+    if bronnen.bricklink_ingesteld(i):
+        try:
+            uit["bricklink"] = bronnen.bricklink_prijs(i, bl_id)
+        except Exception as e:  # noqa
+            uit["fouten"]["BrickLink"] = str(e)
+    if i["rebrickable_key"]:
+        try:
+            uit["alternatieven"] = bronnen.rebrickable_alternatieven(i["rebrickable_key"], set_num)
+        except Exception as e:  # noqa
+            uit["fouten"]["Rebrickable"] = str(e)
+    uit["zeldzaamheid"] = bronnen.zeldzaamheid(info["year"] if info else None, lokaal,
+                                                uit.get("brickset"), uit.get("bricklink"))
+    if pdfs_opslaan and uit["instructies"]:
+        try:
+            bronnen.download_pdfs(uit["instructies"], os.path.join(PDF_MAP, set_num))
+        except Exception as e:  # noqa
+            uit["fouten"]["PDF opslaan"] = str(e)
+    with con_lock:
+        db.cache_set(con, "extern:" + set_num, uit)
+    return uit
+
+
+@app.route("/api/set/<set_num>/extern", methods=["POST"])
+def api_extern(set_num):
+    if (f := vereist_catalogus()):
+        return f
+    set_num = db.set_num_norm(set_num)
+    d = request.get_json(silent=True) or {}
+    uit = haal_extern(set_num, b(d.get("pdfs")))
+    uit["pdfs_lokaal"] = lokale_pdfs(set_num)
+    return jsonify(uit)
+
+
+# ------------------------------------------------------------------ mijn sets
+
+@app.route("/api/mijnsets", methods=["GET"])
+def mijnsets():
+    if (f := vereist_catalogus()):
+        return f
+    with con_lock:
+        rijen = con.execute("""SELECT m.*, s.name, s.year, s.num_parts, s.img_url, t.name thema
+            FROM mijn_sets m LEFT JOIN sets s ON s.set_num=m.set_num LEFT JOIN themes t ON t.id=s.theme_id
+            ORDER BY m.toegevoegd DESC""").fetchall()
+        uit = []
+        for r in rijen:
+            d = dict(r)
+            e = db.cache_get(con, "extern:" + d["set_num"], 10 ** 9)
+            d["zeldzaamheid"] = (e or {}).get("zeldzaamheid")
+            blp = (e or {}).get("bricklink") or {}
+            d["waarde_nieuw"] = (blp.get("nieuw_verkocht") or {}).get("gem")
+            d["waarde_gebruikt"] = (blp.get("gebruikt_verkocht") or {}).get("gem")
+            d["instructies"] = len((e or {}).get("instructies") or [])
+            d["pdfs_lokaal"] = len(lokale_pdfs(d["set_num"]))
+            uit.append(d)
+    return jsonify(uit)
+
+
+@app.route("/api/mijnsets", methods=["POST"])
+def mijnsets_toevoegen():
+    if (f := vereist_catalogus()):
+        return f
+    d = request.get_json(silent=True) or {}
+    nummers = [db.set_num_norm(x) for x in str(d.get("set_num", "")).replace(";", ",").replace("\n", ",").split(",") if x.strip()]
+    toegevoegd, onbekend = [], []
+    with con_lock:
+        for sn in nummers:
+            info = db.set_info(con, sn)
+            if not info:
+                onbekend.append(sn)
+                continue
+            con.execute("""INSERT INTO mijn_sets(set_num, aantal, staat, notitie, toegevoegd) VALUES(?,?,?,?,?)
+                ON CONFLICT(set_num) DO UPDATE SET aantal=aantal+excluded.aantal""",
+                        (sn, int(d.get("aantal", 1)), d.get("staat", "gebouwd"), d.get("notitie", ""), time.time()))
+            con.commit()
+            db.actie(con, "set", info["name"], f"Set {sn} toegevoegd", info["img_url"])
+            toegevoegd.append(sn)
+    i = inst()
+    if i["auto_documentatie"]:
+        def werk():
+            for sn in toegevoegd:
+                try:
+                    haal_extern(sn, i["auto_pdf"])
+                except Exception:  # noqa
+                    pass
+        threading.Thread(target=werk, daemon=True).start()
+    return jsonify({"toegevoegd": toegevoegd, "onbekend": onbekend})
+
+
+@app.route("/api/mijnsets/<set_num>", methods=["PUT", "DELETE"])
+def mijnset_wijzig(set_num):
+    with con_lock:
+        if request.method == "DELETE":
+            con.execute("DELETE FROM mijn_sets WHERE set_num=?", (set_num,))
+        else:
+            d = request.get_json(silent=True) or {}
+            for k in ("aantal", "staat", "notitie"):
+                if k in d:
+                    con.execute(f"UPDATE mijn_sets SET {k}=? WHERE set_num=?", (d[k], set_num))
+        con.commit()
+    return jsonify({"ok": True})
+
+
+# ------------------------------------------------------------------ bakken
+
+@app.route("/api/bakken", methods=["GET"])
+def bakken():
+    if (f := vereist_catalogus()):
+        return f
+    with con_lock:
+        rijen = db.bakken_lijst(con)
+    for r in rijen:
+        r["familie"] = db.kleurfamilie(r.get("rgb"), r.get("kleur"))
+    return jsonify(rijen)
+
+
+@app.route("/api/bakken", methods=["POST"])
+def bak_toevoegen():
+    if (f := vereist_catalogus()):
+        return f
+    d = request.get_json(silent=True) or {}
+    part = str(d.get("part_num", "")).strip()
+    kleur = d.get("color_id")
+    with con_lock:
+        if part.isdigit() and not con.execute("SELECT 1 FROM parts WHERE part_num=?", (part,)).fetchone():
+            el = con.execute("SELECT part_num, color_id FROM elements WHERE element_id=?", (part,)).fetchone()
+            if el:
+                part, kleur = el["part_num"], el["color_id"] if kleur in (None, "") else kleur
+        p = con.execute("SELECT name FROM parts WHERE part_num=?", (part,)).fetchone()
+        if not p:
+            bl = con.execute("SELECT part_num FROM part_mappings WHERE ext_system='BL' AND ext_id=?", (part,)).fetchone()
+            if bl:
+                part = bl[0]
+                p = con.execute("SELECT name FROM parts WHERE part_num=?", (part,)).fetchone()
+        if not p:
+            return jsonify({"fout": f"Onderdeel '{part}' onbekend"}), 404
+        if kleur in (None, ""):
+            return jsonify({"fout": "Kies een kleur"}), 400
+        kleur = int(kleur)
+        aantal = int(d.get("aantal", 1))
+        db.bak_toevoegen(con, part, kleur, aantal, d.get("bak", ""))
+        kn = con.execute("SELECT name FROM colors WHERE id=?", (kleur,)).fetchone()
+        db.actie(con, "steen", f"{kn[0] if kn else ''} {p[0]}", f"{aantal}× {part}", db.part_img(con, part, kleur))
+    return jsonify({"ok": True, "part_num": part})
+
+
+@app.route("/api/bakken/<int:rij>", methods=["PUT", "DELETE"])
+def bak_wijzig(rij):
+    with con_lock:
+        if request.method == "DELETE":
+            con.execute("DELETE FROM bak_onderdelen WHERE id=?", (rij,))
+        else:
+            d = request.get_json(silent=True) or {}
+            if "aantal" in d:
+                if int(d["aantal"]) <= 0:
+                    con.execute("DELETE FROM bak_onderdelen WHERE id=?", (rij,))
+                else:
+                    con.execute("UPDATE bak_onderdelen SET aantal=? WHERE id=?", (int(d["aantal"]), rij))
+            if "bak" in d:
+                con.execute("UPDATE bak_onderdelen SET bak=? WHERE id=?", (d["bak"], rij))
+        con.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/bakken/leeg", methods=["POST"])
+def bak_leeg():
+    with con_lock:
+        con.execute("DELETE FROM bak_onderdelen")
+        con.commit()
+        db.actie(con, "bak", "Bakken geleegd")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/bakken/uit_set", methods=["POST"])
+def bak_uit_set():
+    """Een set uit elkaar gehaald: alle onderdelen naar de bakken (min de vermiste)."""
+    if (f := vereist_catalogus()):
+        return f
+    d = request.get_json(silent=True) or {}
+    sn = db.set_num_norm(d.get("set_num"))
+    met_fig = b(d.get("met_fig"))
+    vermist_pct = float(d.get("vermist_procent", 0))
+    with con_lock:
+        info = db.set_info(con, sn)
+        if not info:
+            return jsonify({"fout": "Set niet gevonden"}), 404
+        n = 0
+        for r in db.set_onderdelen(con, sn, met_fig):
+            q = r["quantity"] - int(round(r["quantity"] * vermist_pct / 100.0))
+            if q > 0:
+                db.bak_toevoegen(con, r["part_num"], r["color_id"], q, d.get("bak", ""))
+                n += q
+        db.actie(con, "bak", f"{info['name']} uit elkaar", f"{n} stenen naar de bakken", info["img_url"])
+    return jsonify({"ok": True, "stenen": n})
+
+
+@app.route("/api/bakken/import", methods=["POST"])
+def bak_import():
+    """CSV (Rebrickable: Part,Color,Quantity) of BrickLink XML (wanted list / inventaris)."""
+    if (f := vereist_catalogus()):
+        return f
+    bestand = request.files.get("bestand")
+    if not bestand:
+        return jsonify({"fout": "Geen bestand"}), 400
+    tekst = bestand.read().decode("utf-8-sig", errors="replace")
+    regels, fouten = [], []
+    with con_lock:
+        if tekst.lstrip().startswith("<"):
+            for item in ET.fromstring(tekst).iter("ITEM"):
+                if (item.findtext("ITEMTYPE") or "P") != "P":
+                    continue
+                bl_p, bl_c = item.findtext("ITEMID"), item.findtext("COLOR") or "0"
+                q = int(item.findtext("MINQTY") or item.findtext("QTY") or 1)
+                p = con.execute("SELECT part_num FROM part_mappings WHERE ext_system='BL' AND ext_id=?", (bl_p,)).fetchone()
+                c = con.execute("SELECT id FROM color_mappings WHERE ext_system='BL' AND ext_id=?", (bl_c,)).fetchone()
+                regels.append((p[0] if p else bl_p, c[0] if c else None, q))
+        else:
+            lezer = csv.DictReader(io.StringIO(tekst))
+            for r in lezer:
+                r = {k.strip().lower(): (v or "").strip() for k, v in r.items() if k}
+                part = r.get("part") or r.get("part_num") or r.get("partnummer") or r.get("onderdeel")
+                kleur = r.get("color") or r.get("color_id") or r.get("kleur")
+                q = r.get("quantity") or r.get("qty") or r.get("aantal") or "1"
+                if part:
+                    regels.append((part, kleur, int(float(q))))
+        n = 0
+        for part, kleur, q in regels:
+            if kleur not in (None, "") and not str(kleur).lstrip("-").isdigit():
+                k = con.execute("SELECT id FROM colors WHERE name=?", (kleur,)).fetchone()
+                kleur = k[0] if k else None
+            if kleur in (None, "") or not con.execute("SELECT 1 FROM parts WHERE part_num=?", (part,)).fetchone():
+                fouten.append(f"{part} / {kleur}")
+                continue
+            db.bak_toevoegen(con, part, int(kleur), q)
+            n += 1
+        db.actie(con, "bak", "Lijst geïmporteerd", f"{n} regels uit {bestand.filename}")
+    return jsonify({"ok": True, "regels": n, "overgeslagen": fouten[:50], "aantal_overgeslagen": len(fouten)})
+
+
+@app.route("/api/onderdelen/zoek")
+def onderdeel_zoek():
+    if (f := vereist_catalogus()):
+        return f
+    with con_lock:
+        return jsonify(db.zoek_onderdeel(con, request.args.get("q", "")))
+
+
+@app.route("/api/onderdelen/<path:part_num>/kleuren")
+def onderdeel_kleuren(part_num):
+    """Kleuren waarin dit onderdeel ooit in een set zat (meest voorkomend eerst)."""
+    with con_lock:
+        rijen = con.execute("""SELECT pc.color_id id, c.name, c.rgb, pc.n FROM pc_sets pc
+            JOIN colors c ON c.id=pc.color_id WHERE pc.part_num=? ORDER BY pc.n DESC""", (part_num,)).fetchall()
+        return jsonify([dict(r) for r in rijen])
+
+
+@app.route("/api/herken", methods=["POST"])
+def herken():
+    if (f := vereist_catalogus()):
+        return f
+    if "beeld" in request.files:
+        data = request.files["beeld"].read()
+    else:
+        d = request.get_json(silent=True) or {}
+        data = base64.b64decode(d.get("beeld", "").split(",")[-1])
+    try:
+        resultaten = bronnen.brickognize(data)
+    except Exception as e:  # noqa
+        return jsonify({"fout": f"Herkenning mislukt: {e}"}), 502
+    with con_lock:
+        for r in resultaten:
+            m = con.execute("SELECT part_num FROM part_mappings WHERE ext_system='BL' AND ext_id=?", (r["bl_id"],)).fetchone()
+            r["part_num"] = m[0] if m else r["bl_id"]
+            r["bekend"] = bool(con.execute("SELECT 1 FROM parts WHERE part_num=?", (r["part_num"],)).fetchone())
+    return jsonify(resultaten)
+
+
+# ------------------------------------------------------------------ bouwen
+
+def bouw_opties(d):
+    return dict(kleur_negeren=b(d.get("kleur_negeren")), varianten=b(d.get("varianten"), True),
+                met_fig=b(d.get("met_fig")))
+
+
+@app.route("/api/bouwen", methods=["POST"])
+def api_bouwen():
+    if (f := vereist_catalogus()):
+        return f
+    d = request.get_json(silent=True) or {}
+    t = time.time()
+    with con_lock:
+        uit = db.bouwbaar(con, min_procent=float(d.get("min_procent", 80)), min_stuks=int(d.get("min_stuks", 20)),
+                          alleen_eigen=b(d.get("alleen_eigen")), theme=d.get("thema") or None,
+                          verberg_pakketten=b(d.get("verberg_pakketten"), True), **bouw_opties(d))
+        uit["duur"] = round(time.time() - t, 2)
+        if uit["resultaten"]:
+            beste = uit["resultaten"][0]
+            db.meta(con, "laatste_match", json.dumps({k: beste[k] for k in ("set_num", "name", "procent", "img_url")}
+                                                     | {"aantal": len(uit["resultaten"]), "tijd": time.time()}))
+            db.actie(con, "bouw", f"{len(uit['resultaten'])} bouwbare sets",
+                     f"Beste: {beste['name']} ({beste['procent']}%)", beste["img_url"])
+    return jsonify(uit)
+
+
+@app.route("/api/bouwen/plan", methods=["POST"])
+def api_plan():
+    d = request.get_json(silent=True) or {}
+    with con_lock:
+        return jsonify(db.bouwplan(con, d.get("sets", [])[:300], min_procent=float(d.get("min_procent", 80)),
+                                   **bouw_opties(d)))
+
+
+@app.route("/api/bouwen/<set_num>/ontbrekend")
+def api_ontbrekend(set_num):
+    if (f := vereist_catalogus()):
+        return f
+    with con_lock:
+        return jsonify(db.ontbrekend(con, db.set_num_norm(set_num), **bouw_opties(request.args)))
+
+
+@app.route("/api/bouwen/<set_num>/export")
+def api_export(set_num):
+    """Ontbrekende stenen als Rebrickable-CSV of BrickLink wanted list (XML)."""
+    set_num = db.set_num_norm(set_num)
+    formaat = request.args.get("formaat", "csv")
+    with con_lock:
+        mist = [r for r in db.ontbrekend(con, set_num, **bouw_opties(request.args)) if r["mist"] > 0]
+        if formaat == "bricklink":
+            root = ET.Element("INVENTORY")
+            for r in mist:
+                p = con.execute("SELECT ext_id FROM part_mappings WHERE part_num=? AND ext_system='BL'", (r["part_num"],)).fetchone()
+                c = con.execute("SELECT ext_id FROM color_mappings WHERE id=? AND ext_system='BL'", (r["color_id"],)).fetchone()
+                it = ET.SubElement(root, "ITEM")
+                for k, v in (("ITEMTYPE", "P"), ("ITEMID", p[0] if p else r["part_num"]),
+                             ("COLOR", c[0] if c else "0"), ("MINQTY", str(r["mist"]))):
+                    ET.SubElement(it, k).text = v
+            body = ET.tostring(root, encoding="unicode")
+            return Response(body, mimetype="application/xml",
+                            headers={"Content-Disposition": f"attachment; filename=ontbrekend_{set_num}_bricklink.xml"})
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Part", "Color", "Quantity"])
+    for r in mist:
+        w.writerow([r["part_num"], r["color_id"], r["mist"]])
+    return Response(out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename=ontbrekend_{set_num}_rebrickable.csv"})
+
+
+# ------------------------------------------------------------------ dashboard
+
+@app.route("/api/dashboard")
+def dashboard():
+    with con_lock:
+        aanwezig = db.catalogus_aanwezig(con)
+        uit = {"catalogus": aanwezig, "stenen": 0, "soorten": 0, "sets": 0, "kleuren": [], "families": {},
+               "acties": [], "match": None, "waarde": 0}
+        uit["acties"] = [dict(r) for r in con.execute("SELECT * FROM acties ORDER BY id DESC LIMIT 6")]
+        if not aanwezig:
+            return jsonify(uit)
+        r = con.execute("SELECT COALESCE(SUM(aantal),0), COUNT(DISTINCT part_num||'/'||color_id) FROM bak_onderdelen").fetchone()
+        uit["stenen"], uit["soorten"] = r[0], r[1]
+        uit["sets"] = con.execute("SELECT COALESCE(SUM(aantal),0) FROM mijn_sets").fetchone()[0]
+        per_kleur = con.execute("""SELECT c.name, c.rgb, SUM(b.aantal) n FROM bak_onderdelen b
+            JOIN colors c ON c.id=b.color_id GROUP BY b.color_id ORDER BY n DESC""").fetchall()
+        uit["kleuren"] = [dict(x) for x in per_kleur[:7]]
+        fam = {}
+        for x in per_kleur:
+            f = db.kleurfamilie(x["rgb"], x["name"])
+            fam[f] = fam.get(f, 0) + x["n"]
+        uit["families"] = fam
+        m = db.meta(con, "laatste_match")
+        uit["match"] = json.loads(m) if m else None
+        totaal = 0.0
+        for (sn, aantal) in con.execute("SELECT set_num, aantal FROM mijn_sets"):
+            e = db.cache_get(con, "extern:" + sn, 10 ** 9) or {}
+            g = ((e.get("bricklink") or {}).get("gebruikt_verkocht") or {}).get("gem") or 0
+            totaal += g * (aantal or 1)
+        uit["waarde"] = round(totaal, 2)
+    return jsonify(uit)
+
+
+# ------------------------------------------------------------------ instellingen
+
+@app.route("/api/instellingen", methods=["GET", "POST"])
+def instellingen():
+    i = inst()
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        for k, v in d.items():
+            if k not in STANDAARD:
+                continue
+            if k in GEHEIM and v == "••••••":
+                continue
+            i[k] = v
+        bewaar_inst(i)
+    return jsonify({k: ("••••••" if k in GEHEIM and v else v) for k, v in i.items()})
+
+
+if __name__ == "__main__":
+    url = f"http://127.0.0.1:{POORT}"
+    print(f"Legosorteer {VERSIE} draait op {url}  (Ctrl+C om te stoppen)")
+    if not os.environ.get("LEGOSORTEER_GEEN_BROWSER"):
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    app.run(host="127.0.0.1", port=POORT, debug=False, threaded=True)
