@@ -209,7 +209,7 @@ $("#ms-toevoegen").onclick = async () => {
     setTimeout(laadMijnSets, 6000);
   } catch (e) { fout(e); }
 };
-$("#ms-nummer").onkeydown = e => e.key === "Enter" && $("#ms-toevoegen").click();
+$("#ms-nummer").addEventListener("keydown", e => { if (e.key === "Enter") $("#ms-toevoegen").click(); });
 
 async function laadMijnSets() {
   const el = $("#mijnsets");
@@ -290,7 +290,7 @@ $("#bk-toevoegen").onclick = async () => {
     laadBakken();
   } catch (e) { fout(e); }
 };
-$("#bk-part").onkeydown = e => { if (e.key === "Enter") $("#bk-toevoegen").click(); };
+$("#bk-part").addEventListener("keydown", e => { if (e.key === "Enter") $("#bk-toevoegen").click(); });
 $("#bk-import").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const fd = new FormData(); fd.append("bestand", f);
@@ -337,7 +337,7 @@ function setKaart(s) {
 }
 $("#z-zoek").onclick = () => zoek();
 $("#z-meer").onclick = () => zoek(true);
-["#z-q", "#z-van", "#z-tot", "#z-min", "#z-max"].forEach(s => $(s).onkeydown = e => e.key === "Enter" && zoek());
+["#z-q", "#z-van", "#z-tot", "#z-min", "#z-max"].forEach(s => $(s).addEventListener("keydown", e => { if (e.key === "Enter") zoek(); }));
 $("#z-thema").onchange = () => zoek();
 
 /* ---------------------------------------------------------- bouwen */
@@ -415,7 +415,7 @@ function onderdeel(r, onder, klasse = "") {
 function openModal(html) { $("#modal-inhoud").innerHTML = html; $("#modal").classList.remove("verborgen"); }
 $("#modal-sluit").onclick = () => $("#modal").classList.add("verborgen");
 $("#modal").onclick = e => { if (e.target.id === "modal") $("#modal").classList.add("verborgen"); };
-document.addEventListener("keydown", e => e.key === "Escape" && $("#modal").classList.add("verborgen"));
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#modal").classList.add("verborgen"); });
 
 async function toonSet(sn) {
   openModal(`<div class="laden">Set laden…</div>`);

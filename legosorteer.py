@@ -17,7 +17,7 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 import bronnen
 import db
 
-VERSIE = "1.0.1"
+VERSIE = "1.0.2"
 POORT = int(os.environ.get("LEGOSORTEER_POORT", "5077"))
 INST_PAD = os.path.join(db.DATA, "instellingen.json")
 PDF_MAP = os.path.join(db.DATA, "bouwplannen")
