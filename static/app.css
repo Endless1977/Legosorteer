@@ -338,3 +338,13 @@ input[type=checkbox]{accent-color:var(--cyaan)}
 .b-strip .scheid{flex:none;color:var(--dof);font-size:12px;padding:0 6px;align-self:center}
 @media (max-width:1100px){.builder{grid-template-columns:1fr}.b-sets{max-height:260px}}
 .b-sets #hl-alles{width:100%;white-space:normal}
+
+/* eigen setfoto */
+.foto-plek{position:relative}
+.foto-plek.geen-foto,.foto-plek.eigen-foto{cursor:pointer}
+.foto-plek.geen-foto::after{content:"📷 Eigen foto toevoegen";position:absolute;left:50%;bottom:10px;transform:translateX(-50%);
+  background:#0b5fd8;color:#fff;padding:4px 10px;border-radius:8px;font-size:12px;white-space:nowrap;box-shadow:0 0 10px rgba(42,140,255,.5)}
+.foto-plek.eigen-foto::after{content:"eigen foto · klik om te wijzigen";position:absolute;left:6px;bottom:6px;
+  background:#000b;color:#fff;padding:2px 8px;border-radius:6px;font-size:11px;opacity:0;transition:.15s}
+.foto-plek.eigen-foto:hover::after{opacity:1}
+.foto-plek.eigen-foto img{object-fit:cover}

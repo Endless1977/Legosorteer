@@ -6,6 +6,10 @@ const nl = n => Number(n || 0).toLocaleString("nl-NL");
 const euro = n => n ? Number(n).toLocaleString("nl-NL", {style: "currency", currency: "EUR"}) : "—";
 const LEEG_IMG = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><rect x="5" y="12" width="50" height="24" rx="3" fill="#9fb3c8"/><rect x="12" y="6" width="12" height="8" rx="2" fill="#9fb3c8"/><rect x="36" y="6" width="12" height="8" rx="2" fill="#9fb3c8"/></svg>');
 const img = u => esc(u || LEEG_IMG);
+// setfoto: officiële foto heeft voorrang; ontbreekt die, dan eigen foto; anders een lege steen
+window.EIGEN = {};
+const setImg = (url, sn, extra = "") =>
+  `<img src="${esc(url || `/foto/${encodeURIComponent(sn)}`)}" data-set="${esc(sn)}" ${extra} alt="">`;
 
 const FAMILIES = {
   "Rood": "#e3262b", "Geel": "#ffd21f", "Blauw": "#1e6fff", "Groen": "#1fbf4a", "Oranje": "#ff7a1a",
@@ -241,7 +245,7 @@ async function zoekSuggesties(nu = false) {
     }
     lijst.innerHTML = (d.los ? `<div class="ac-kop">Geen set met álle woorden – dit lijkt er het meest op:</div>`
                              : `<div class="ac-kop">${nl(d.totaal)} sets gevonden – klik op de juiste om toe te voegen</div>`)
-      + d.sets.map((x, i) => `<div class="sac" data-i="${i}"><img src="${img(x.img_url)}" loading="lazy" alt="">
+      + d.sets.map((x, i) => `<div class="sac" data-i="${i}">${setImg(x.img_url, x.set_num, 'loading="lazy"')}
           <div><b>${esc(x.name)}</b>${x.bezit ? ` <span class="badge eigen">In bezit</span>` : ""}
           <small>${esc(x.set_num)} · ${x.year || ""} · ${esc(x.thema || "")} · ${nl(x.num_parts)} stenen</small></div>
           <span class="plus">＋ Toevoegen</span></div>`).join("")
@@ -298,7 +302,7 @@ async function laadMijnSets() {
     el.innerHTML = sets.length ? sets.map(s => {
       const z = s.zeldzaamheid;
       return `<div class="kaart" data-set="${esc(s.set_num)}">
-        <div class="beeld"><img src="${img(s.img_url)}" loading="lazy" alt=""></div>
+        <div class="beeld foto-plek" data-set="${esc(s.set_num)}">${setImg(s.img_url, s.set_num, 'loading="lazy"')}</div>
         <div class="tekst"><b>${esc(s.name)}</b><small>${esc(s.set_num)} · ${s.year || ""} · ${nl(s.num_parts)} stenen</small>
         <small>${esc(s.thema || "")} · ${s.aantal}× · ${esc(s.staat)}</small>
         <div>${z ? `<span class="badge ${z.label.split(" ")[0]}">${z.label}</span>` : `<span class="badge">zoeken…</span>`}
@@ -419,7 +423,7 @@ async function zoek(meer = false) {
   } catch (e) { el.innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
 }
 function setKaart(s) {
-  return `<div class="kaart" data-set="${esc(s.set_num)}">${s.bezit ? "" : `<button class="knop klein snel" data-set="${esc(s.set_num)}" title="Aan mijn sets toevoegen">＋ Mijn sets</button>`}<div class="beeld"><img src="${img(s.img_url)}" loading="lazy" alt=""></div>
+  return `<div class="kaart" data-set="${esc(s.set_num)}">${s.bezit ? "" : `<button class="knop klein snel" data-set="${esc(s.set_num)}" title="Aan mijn sets toevoegen">＋ Mijn sets</button>`}<div class="beeld foto-plek" data-set="${esc(s.set_num)}">${setImg(s.img_url, s.set_num, 'loading="lazy"')}</div>
     <div class="tekst"><b>${esc(s.name)}</b><small>${esc(s.set_num)} · ${s.year || ""} · ${nl(s.num_parts)} stenen</small>
     <small>${esc(s.thema || "")}</small>${s.bezit ? `<div><span class="badge eigen">In bezit</span></div>` : ""}</div></div>`;
 }
@@ -448,7 +452,7 @@ async function startMatch() {
       : "Je bakken zijn nog leeg. Voeg eerst stenen toe onder Inventaris › Mijn bakken.";
     el.innerHTML = d.resultaten.map(r => `
       <div class="paneel bouw" data-set="${esc(r.set_num)}">
-        <img src="${img(r.img_url)}" loading="lazy" alt="">
+        ${setImg(r.img_url, r.set_num, 'loading="lazy"')}
         <div><b>${esc(r.name)}</b> ${r.eigen ? `<span class="badge eigen">Mijn set</span>` : ""}<br>
           <small class="hint">${esc(r.set_num)} · ${r.year} · ${esc(r.thema || "")} · ${nl(r.totaal)} stenen · verklaart ${r.bak_gebruik}% van je bakken</small></div>
         <div><span class="pct">${r.procent}%</span> ${r.ontbreekt ? `<span class="mist">– ${nl(r.ontbreekt)} ontbreken</span>` : `<span class="compleet">compleet!</span>`}
@@ -465,7 +469,7 @@ $("#b-plan").onclick = async () => {
     const d = await api("/api/bouwen/plan", {json: {...bouwOpties(), sets: laatsteBouw.map(r => r.set_num), min_procent: $("#b-min").value}});
     p.innerHTML = `<h2>⧉ Bouwplan – deze sets kun je tegelijk bouwen</h2>
       <p class="hint">Elke steen wordt maar één keer gebruikt. ${nl(d.over)} stenen blijven over.</p>
-      <div class="plan-rij">${d.plan.map(s => `<div class="kaart" data-set="${esc(s.set_num)}"><div class="beeld"><img src="${img(s.img_url)}" alt=""></div>
+      <div class="plan-rij">${d.plan.map(s => `<div class="kaart" data-set="${esc(s.set_num)}"><div class="beeld">${setImg(s.img_url, s.set_num)}</div>
         <div class="tekst"><b>${esc(s.name)}</b><small>${esc(s.set_num)} · ${s.procent}% · ${nl(s.ontbreekt)} ontbreken</small></div></div>`).join("") || "<p>Niets past tegelijk.</p>"}</div>`;
     $$(".kaart", p).forEach(k => k.onclick = () => toonOntbrekend(k.dataset.set));
   } catch (e) { p.innerHTML = esc(e.message); }
@@ -512,7 +516,7 @@ async function toonSet(sn) {
   const uniekeDelen = s.onderdelen.filter(o => o.in_sets === 1 && !o.van_fig).length;
   $("#modal-inhoud").innerHTML = `
     <div class="detail-kop">
-      <div class="groot-beeld"><img src="${img(s.img_url)}" alt=""></div>
+      <div class="groot-beeld foto-plek" data-set="${esc(s.set_num)}">${setImg(s.img_url, s.set_num)}</div>
       <div>
         <h2>${esc(s.name)}</h2>
         <div class="feiten">
@@ -527,6 +531,7 @@ async function toonSet(sn) {
           ${s.bezit ? "" : `<button class="knop" id="ds-bezit">＋ Mijn sets</button>`}
           ${s.pdfs_lokaal && s.pdfs_lokaal.length ? `<button class="knop" id="ds-builder">▤ Open in Builder</button>` : ""}
           <button class="knop donker" id="ds-vergelijk">⚒ Vergelijk met mijn bakken</button>
+          ${window.EIGEN[s.set_num] ? `<button class="knop donker klein" id="ds-foto-weg" title="Je eigen foto wordt alleen getoond zolang er geen officiële foto is">✕ Eigen foto verwijderen</button>` : ""}
           <button class="knop donker" id="ds-uitelkaar">⇲ Uit elkaar → bakken</button>
           ${s.bezit ? `<button class="knop rood klein" id="ds-weg">Uit mijn sets</button>` : ""}
         </div>
@@ -546,6 +551,10 @@ async function toonSet(sn) {
     await api("/api/mijnsets/" + encodeURIComponent(s.set_num), {method: "DELETE"}).catch(fout); toonSet(s.set_num); laadMijnSets();
   });
   $("#ds-vergelijk").onclick = () => toonOntbrekend(s.set_num);
+  $("#ds-foto-weg") && ($("#ds-foto-weg").onclick = async () => {
+    await api(`/api/set/${encodeURIComponent(s.set_num)}/foto`, {method: "DELETE"}).catch(fout);
+    delete window.EIGEN[s.set_num]; toast("Eigen foto verwijderd"); toonSet(s.set_num); laadMijnSets();
+  });
   $("#ds-builder") && ($("#ds-builder").onclick = () => { $("#modal").classList.add("verborgen"); window.Builder && window.Builder.open(s.set_num); });
   $("#ds-uitelkaar").onclick = async () => {
     const vermist = prompt(`${s.name} uit elkaar halen: alle stenen gaan naar je bakken.\nHoeveel procent is naar schatting kwijt?`, "0");
@@ -661,10 +670,57 @@ $("#db-online").onclick = async () => {
   try { await api("/api/db/importeer", {json: {online: true}}); volgImport(); } catch (x) { fout(x); }
 };
 
-// kapotte of onbereikbare afbeeldingen vervangen door een neutrale steen
+// kapotte of onbereikbare afbeeldingen: setfoto -> eigen foto -> lege steen
+function markeerFoto(el, soort) {
+  const plek = el.closest(".foto-plek");
+  if (!plek) return;
+  plek.classList.toggle("geen-foto", soort === "geen");
+  plek.classList.toggle("eigen-foto", soort === "eigen");
+}
 document.addEventListener("error", e => {
   const t = e.target;
-  if (t.tagName === "IMG" && t.src !== LEEG_IMG && !t.dataset.fb) { t.dataset.fb = 1; t.src = LEEG_IMG; }
+  if (t.tagName !== "IMG") return;
+  const sn = t.dataset.set;
+  if (sn && window.EIGEN[sn] && !t.dataset.eigen) {
+    t.dataset.eigen = 1;
+    t.src = `/foto/${encodeURIComponent(sn)}?v=${window.EIGEN[sn]}`;
+    markeerFoto(t, "eigen");
+    return;
+  }
+  if (t.src !== LEEG_IMG && !t.dataset.fb) {
+    t.dataset.fb = 1; t.src = LEEG_IMG;
+    if (sn) markeerFoto(t, "geen");
+  }
 }, true);
 
-start().catch(fout);
+// klik op een set zonder officiële foto: eigen foto kiezen
+document.addEventListener("click", e => {
+  const plek = e.target.closest && e.target.closest(".foto-plek.geen-foto, .foto-plek.eigen-foto");
+  if (!plek) return;
+  e.stopPropagation(); e.preventDefault();
+  kiesFoto(plek.dataset.set);
+}, true);
+function kiesFoto(sn) {
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = "image/*";
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    const fd = new FormData(); fd.append("bestand", f);
+    try {
+      const r = await api(`/api/set/${encodeURIComponent(sn)}/foto`, {method: "POST", body: fd});
+      window.EIGEN[sn] = r.versie;
+      $$(`img[data-set="${CSS.escape(sn)}"]`).forEach(im => {
+        if (im.dataset.fb || im.dataset.eigen) {
+          delete im.dataset.fb; im.dataset.eigen = 1;
+          im.src = `/foto/${encodeURIComponent(sn)}?v=${r.versie}`;
+          markeerFoto(im, "eigen");
+        }
+      });
+      toast("Eigen foto opgeslagen. Komt er later een officiële foto, dan krijgt die voorrang.");
+    } catch (x) { fout(x); }
+  };
+  inp.click();
+}
+async function laadFotos() { try { window.EIGEN = await api("/api/fotos"); } catch { window.EIGEN = {}; } }
+
+laadFotos().finally(() => start().catch(fout));

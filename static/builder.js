@@ -38,7 +38,7 @@ async function laadSets() {
   el.innerHTML = sets.length ? sets.map(s => {
     const v = s.voortgang;
     return `<div class="b-set ${B.set === s.set_num ? "actief" : ""}" data-set="${esc(s.set_num)}">
-      <img src="${esc(s.img_url || "")}" alt="" loading="lazy">
+      <img src="${esc(s.img_url || `/foto/${encodeURIComponent(s.set_num)}`)}" data-set="${esc(s.set_num)}" alt="" loading="lazy">
       <div><b>${esc(s.name)}</b><small>${esc(s.set_num)} · ${s.boekjes ? `${s.boekjes} boekje${s.boekjes > 1 ? "s" : ""}` : "nog geen handleiding"}</small>
       ${v && v.totaal ? `<small>${v.procent}% gebouwd (${v.klaar}/${v.totaal} pag.)</small><div class="vg-balk"><i style="width:${v.procent}%"></i></div>` : ""}</div></div>`;
   }).join("") : `<p class="hint">Nog geen sets. Voeg ze toe onder Inventaris › Mijn sets.</p>`;

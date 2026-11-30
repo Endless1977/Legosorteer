@@ -10,7 +10,7 @@
 
 | Onderdeel | Wat het doet |
 |---|---|
-| **Mijn sets** | Typ een setnummer (bijv. `6080` of `10497-1`, meerdere tegelijk mag) óf trefwoorden zoals `kasteel`, `galaxy explorer` of `piraten schip`: je krijgt meteen een lijst met de meest waarschijnlijke sets om uit te kiezen. De app zoekt daarna automatisch de bouwinstructies, de waarde en de zeldzaamheid op. |
+| **Mijn sets** | Typ een setnummer (bijv. `6080` of `10497-1`, meerdere tegelijk mag) óf trefwoorden zoals `kasteel`, `galaxy explorer` of `piraten schip`: je krijgt meteen een lijst met de meest waarschijnlijke sets om uit te kiezen. De app zoekt daarna automatisch de bouwinstructies, de waarde en de zeldzaamheid op. Heeft een set geen foto, klik dan op de lege afbeelding om je eigen foto toe te voegen; komt er later een officiële foto, dan krijgt die voorrang. |
 | **Mijn bakken** | Voer losse stenen in via partnummer, element-ID (het nummer op Pick a Brick / zakjes) of naam. Bij elke steen staan de kleuren waarin hij echt voorkomt bovenaan. Je kunt ook een lijst importeren (Rebrickable CSV of BrickLink XML) of een set "uit elkaar halen" naar je bakken. |
 | **Zoeken** | Zoek op trefwoorden (Nederlands of Engels), setnummer, thema/genre (alle ±500 Rebrickable-thema's), jaar en aantal stenen. De waarschijnlijkste sets staan bovenaan; met **＋ Mijn sets** voeg je ze direct toe. |
 | **Bouwen** | Vergelijkt al je bakken met ruim 20.000 sets en toont welke je (bijna) kunt bouwen, met het percentage dat compleet is en hoeveel stenen er ontbreken. |

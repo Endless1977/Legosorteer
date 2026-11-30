@@ -22,10 +22,12 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("application/pdf", ".pdf")
 
-VERSIE = "1.2.0"
+VERSIE = "1.3.0"
 POORT = int(os.environ.get("LEGOSORTEER_POORT", "5077"))
 INST_PAD = os.path.join(db.DATA, "instellingen.json")
 PDF_MAP = os.path.join(db.DATA, "bouwplannen")
+FOTO_MAP = os.path.join(db.DATA, "fotos")
+FOTO_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 STANDAARD = {
     "brickset_key": "", "rebrickable_key": "",
     "bricklink_consumer_key": "", "bricklink_consumer_secret": "",
@@ -98,6 +100,65 @@ def index():
 @app.route("/pdf/<path:pad>")
 def pdf(pad):
     return send_from_directory(PDF_MAP, pad)
+
+
+# ------------------------------------------------------------------ eigen setfoto's
+
+def eigen_foto(set_num):
+    for ext in FOTO_EXT:
+        p = os.path.join(FOTO_MAP, set_num + ext)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+@app.route("/foto/<set_num>")
+def foto(set_num):
+    p = eigen_foto(db.set_num_norm(set_num))
+    if not p:
+        return Response(status=404)
+    return send_from_directory(FOTO_MAP, os.path.basename(p), max_age=0)
+
+
+@app.route("/api/fotos")
+def fotos():
+    """set_num -> versie (wijzigtijd) van alle eigen foto's."""
+    uit = {}
+    if os.path.isdir(FOTO_MAP):
+        for f in os.listdir(FOTO_MAP):
+            naam, ext = os.path.splitext(f)
+            if ext.lower() in FOTO_EXT:
+                uit[naam] = int(os.path.getmtime(os.path.join(FOTO_MAP, f)))
+    return jsonify(uit)
+
+
+@app.route("/api/set/<set_num>/foto", methods=["POST", "DELETE"])
+def set_foto(set_num):
+    set_num = db.set_num_norm(set_num)
+    if "/" in set_num or "\\" in set_num or set_num.startswith("."):
+        return jsonify({"fout": "Ongeldig setnummer"}), 400
+    oud = eigen_foto(set_num)
+    if request.method == "DELETE":
+        if oud:
+            os.remove(oud)
+        return jsonify({"ok": True})
+    f = request.files.get("bestand")
+    ext = os.path.splitext((f.filename if f else "") or "")[1].lower()
+    if not f or ext not in FOTO_EXT:
+        return jsonify({"fout": "Kies een foto (jpg, png, webp of gif)"}), 400
+    data = f.read()
+    if len(data) > 25 * 1024 * 1024:
+        return jsonify({"fout": "Foto is groter dan 25 MB"}), 400
+    os.makedirs(FOTO_MAP, exist_ok=True)
+    if oud:
+        os.remove(oud)
+    pad = os.path.join(FOTO_MAP, set_num + (".jpg" if ext == ".jpeg" else ext))
+    with open(pad, "wb") as uitf:
+        uitf.write(data)
+    with con_lock:
+        info = db.set_info(con, set_num)
+        db.actie(con, "foto", f"Eigen foto: {info['name'] if info else set_num}", set_num, f"/foto/{set_num}")
+    return jsonify({"ok": True, "versie": int(os.path.getmtime(pad))})
 
 
 # ------------------------------------------------------------------ status / database
