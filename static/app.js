@@ -196,20 +196,96 @@ async function herken(dataUrl) {
 }
 
 /* ---------------------------------------------------------- mijn sets */
-$("#ms-toevoegen").onclick = async () => {
-  const nr = $("#ms-nummer").value.trim();
-  if (!nr) { $("#ms-nummer").focus(); return toast("Typ eerst een setnummer, bijv. 6080 of 10497-1", true); }
-  if (!STATUS.catalogus) return toast("Nog geen database geladen – ga naar Instellingen › Database.", true);
+const isNummerLijst = t => /^[\s,;]*([0-9][0-9a-z]*(-\d+)?[\s,;]*)+$/i.test(t);
+
+async function voegSetsToe(nummers) {
   try {
-    const r = await api("/api/mijnsets", {json: {set_num: nr, aantal: $("#ms-aantal").value, staat: $("#ms-staat").value}});
+    const r = await api("/api/mijnsets", {json: {set_num: nummers, aantal: $("#ms-aantal").value, staat: $("#ms-staat").value}});
     if (r.toegevoegd.length) toast(`Toegevoegd: ${r.toegevoegd.join(", ")} – documentatie wordt opgezocht…`);
-    if (r.onbekend.length) toast(`Onbekend setnummer: ${r.onbekend.join(", ")}`, true);
+    if (r.onbekend.length) {
+      // onbekend nummer: laat zien wat er wél op lijkt
+      toast(`Setnummer ${r.onbekend.join(", ")} niet gevonden – kijk in de lijst of zoek op naam.`, true);
+      $("#ms-nummer").value = r.onbekend.map(x => x.replace(/-1$/, "")).join(" ");
+      return zoekSuggesties(true);
+    }
     $("#ms-nummer").value = "";
+    sluitSetAc();
     laadMijnSets();
     setTimeout(laadMijnSets, 6000);
   } catch (e) { fout(e); }
+}
+
+let setAcTimer, setAcRes = [], setAcIdx = -1, setAcVraag = 0;
+function sluitSetAc() { $("#ms-ac").classList.add("verborgen"); setAcIdx = -1; }
+async function zoekSuggesties(nu = false) {
+  const q = $("#ms-nummer").value.trim();
+  clearTimeout(setAcTimer);
+  if (q.length < 2) return sluitSetAc();
+  const doe = async () => {
+    const mijn = ++setAcVraag;
+    const lijst = $("#ms-ac");
+    lijst.classList.remove("verborgen");
+    if (!setAcRes.length) lijst.innerHTML = `<div class="laden">Zoeken…</div>`;
+    let d;
+    try { d = await api("/api/sets/zoek?per_pagina=15&q=" + encodeURIComponent(q)); }
+    catch (e) { lijst.innerHTML = `<div class="ac-kop">${esc(e.message)}</div>`; return; }
+    if (mijn !== setAcVraag) return;   // er is intussen verder getypt
+    setAcRes = d.sets; setAcIdx = -1;
+    if (!d.sets.length) {
+      lijst.innerHTML = `<div class="ac-kop">Niets gevonden voor "<b>${esc(q)}</b>". Probeer andere of minder woorden, of de Engelse naam (bijv. <i>castle</i>, <i>pirate ship</i>).</div>`;
+      return;
+    }
+    lijst.innerHTML = (d.los ? `<div class="ac-kop">Geen set met álle woorden – dit lijkt er het meest op:</div>`
+                             : `<div class="ac-kop">${nl(d.totaal)} sets gevonden – klik op de juiste om toe te voegen</div>`)
+      + d.sets.map((x, i) => `<div class="sac" data-i="${i}"><img src="${img(x.img_url)}" loading="lazy" alt="">
+          <div><b>${esc(x.name)}</b>${x.bezit ? ` <span class="badge eigen">In bezit</span>` : ""}
+          <small>${esc(x.set_num)} · ${x.year || ""} · ${esc(x.thema || "")} · ${nl(x.num_parts)} stenen</small></div>
+          <span class="plus">＋ Toevoegen</span></div>`).join("")
+      + `<div class="ac-voet"><span>↑↓ kiezen · Enter toevoegen · Esc sluiten</span>
+          <button class="knop donker klein" id="ms-alles">Alle ${nl(d.totaal)} resultaten in Zoeken ›</button></div>`;
+    $$(".sac", lijst).forEach(el => {
+      el.onmousedown = e => e.preventDefault();          // focus in het veld houden
+      el.onclick = () => voegSetsToe(setAcRes[el.dataset.i].set_num);
+    });
+    $("#ms-alles").onmousedown = e => e.preventDefault();
+    $("#ms-alles").onclick = () => { $("#z-q").value = q; sluitSetAc(); gaNaar("zoeken"); zoek(); };
+  };
+  if (nu) doe(); else setAcTimer = setTimeout(doe, 250);
+}
+function markeerSetAc(stap) {
+  const items = $$("#ms-ac .sac");
+  if (!items.length) return;
+  setAcIdx = (setAcIdx + stap + items.length) % items.length;
+  items.forEach((el, i) => el.classList.toggle("actief", i === setAcIdx));
+  items[setAcIdx].scrollIntoView({block: "nearest"});
+}
+
+$("#ms-nummer").addEventListener("input", () => {
+  const q = $("#ms-nummer").value.trim();
+  // bij een kaal nummer ook meteen laten zien welke set het is
+  zoekSuggesties();
+  if (!q) setAcRes = [];
+});
+$("#ms-nummer").addEventListener("keydown", e => {
+  const open = !$("#ms-ac").classList.contains("verborgen");
+  if (e.key === "ArrowDown") { e.preventDefault(); if (!open) zoekSuggesties(true); else markeerSetAc(1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); markeerSetAc(-1); }
+  else if (e.key === "Escape") { sluitSetAc(); }
+  else if (e.key === "Enter") { e.preventDefault(); $("#ms-toevoegen").click(); }
+});
+$("#ms-nummer").addEventListener("blur", () => setTimeout(sluitSetAc, 150));
+$("#ms-nummer").addEventListener("focus", () => { if ($("#ms-nummer").value.trim().length >= 2) zoekSuggesties(true); });
+
+$("#ms-toevoegen").onclick = () => {
+  const t = $("#ms-nummer").value.trim();
+  if (!t) { $("#ms-nummer").focus(); return toast("Typ een setnummer of trefwoorden, bijv. 6080 of kasteel", true); }
+  if (!STATUS.catalogus) return toast("Nog geen database geladen – ga naar Instellingen › Database.", true);
+  const open = !$("#ms-ac").classList.contains("verborgen");
+  if (open && setAcIdx >= 0 && setAcRes[setAcIdx]) return voegSetsToe(setAcRes[setAcIdx].set_num);
+  if (isNummerLijst(t)) return voegSetsToe(t);
+  $("#ms-nummer").focus();
+  zoekSuggesties(true);    // trefwoorden: eerst laten kiezen
 };
-$("#ms-nummer").addEventListener("keydown", e => { if (e.key === "Enter") $("#ms-toevoegen").click(); });
 
 async function laadMijnSets() {
   const el = $("#mijnsets");
@@ -323,15 +399,20 @@ async function zoek(meer = false) {
   if (!meer) el.innerHTML = `<div class="laden">Zoeken…</div>`;
   try {
     const d = await api("/api/sets/zoek?" + p);
-    $("#z-teller").textContent = `${nl(d.totaal)} sets gevonden`;
+    $("#z-teller").textContent = d.los ? `Geen set met álle woorden – ${nl(d.totaal)} sets met een deel ervan` : `${nl(d.totaal)} sets gevonden`;
     const html = d.sets.map(setKaart).join("");
     if (meer) el.insertAdjacentHTML("beforeend", html); else el.innerHTML = html || `<p class="hint">Niets gevonden.</p>`;
     $("#z-meer").classList.toggle("verborgen", (zoekPagina + 1) * 60 >= d.totaal);
     $$(".kaart", el).forEach(k => k.onclick = () => toonSet(k.dataset.set));
+    $$(".snel", el).forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      const r = await api("/api/mijnsets", {json: {set_num: b.dataset.set}}).catch(fout);
+      if (r && r.toegevoegd.length) { toast(`Toegevoegd aan mijn sets: ${b.dataset.set}`); b.replaceWith(Object.assign(document.createElement("span"), {className: "badge eigen snel", textContent: "In bezit"})); }
+    });
   } catch (e) { el.innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
 }
 function setKaart(s) {
-  return `<div class="kaart" data-set="${esc(s.set_num)}"><div class="beeld"><img src="${img(s.img_url)}" loading="lazy" alt=""></div>
+  return `<div class="kaart" data-set="${esc(s.set_num)}">${s.bezit ? "" : `<button class="knop klein snel" data-set="${esc(s.set_num)}" title="Aan mijn sets toevoegen">＋ Mijn sets</button>`}<div class="beeld"><img src="${img(s.img_url)}" loading="lazy" alt=""></div>
     <div class="tekst"><b>${esc(s.name)}</b><small>${esc(s.set_num)} · ${s.year || ""} · ${nl(s.num_parts)} stenen</small>
     <small>${esc(s.thema || "")}</small>${s.bezit ? `<div><span class="badge eigen">In bezit</span></div>` : ""}</div></div>`;
 }

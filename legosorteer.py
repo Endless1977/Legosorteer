@@ -17,7 +17,7 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 import bronnen
 import db
 
-VERSIE = "1.0.2"
+VERSIE = "1.1.0"
 POORT = int(os.environ.get("LEGOSORTEER_POORT", "5077"))
 INST_PAD = os.path.join(db.DATA, "instellingen.json")
 PDF_MAP = os.path.join(db.DATA, "bouwplannen")
@@ -168,7 +168,7 @@ def api_zoek():
     with con_lock:
         return jsonify(db.zoek_sets(con, a.get("q", ""), a.get("thema") or None, a.get("jaar_van"),
                                     a.get("jaar_tot"), a.get("min_stuks"), a.get("max_stuks"),
-                                    int(a.get("pagina", 0))))
+                                    int(a.get("pagina", 0)), max(1, min(100, int(a.get("per_pagina", 60))))))
 
 
 @app.route("/api/set/<set_num>")

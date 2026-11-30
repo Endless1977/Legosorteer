@@ -8,9 +8,9 @@
 
 | Onderdeel | Wat het doet |
 |---|---|
-| **Mijn sets** | Typ een setnummer (bijv. `6080` of `10497-1`, meerdere tegelijk mag). De app zoekt automatisch de bouwinstructies, de waarde en de zeldzaamheid op. |
+| **Mijn sets** | Typ een setnummer (bijv. `6080` of `10497-1`, meerdere tegelijk mag) óf trefwoorden zoals `kasteel`, `galaxy explorer` of `piraten schip`: je krijgt meteen een lijst met de meest waarschijnlijke sets om uit te kiezen. De app zoekt daarna automatisch de bouwinstructies, de waarde en de zeldzaamheid op. |
 | **Mijn bakken** | Voer losse stenen in via partnummer, element-ID (het nummer op Pick a Brick / zakjes) of naam. Bij elke steen staan de kleuren waarin hij echt voorkomt bovenaan. Je kunt ook een lijst importeren (Rebrickable CSV of BrickLink XML) of een set "uit elkaar halen" naar je bakken. |
-| **Zoeken** | Zoek op trefwoorden, setnummer, thema/genre (alle ±500 Rebrickable-thema's), jaar en aantal stenen. |
+| **Zoeken** | Zoek op trefwoorden (Nederlands of Engels), setnummer, thema/genre (alle ±500 Rebrickable-thema's), jaar en aantal stenen. De waarschijnlijkste sets staan bovenaan; met **＋ Mijn sets** voeg je ze direct toe. |
 | **Bouwen** | Vergelijkt al je bakken met ruim 20.000 sets en toont welke je (bijna) kunt bouwen, met het percentage dat compleet is en hoeveel stenen er ontbreken. |
 | **Bouwplan** | Rekent uit welke sets je **tegelijk** kunt bouwen zonder een steen dubbel te gebruiken. |
 | **Ontbrekend** | Per set de lijst met ontbrekende stenen, te exporteren als BrickLink wanted list (XML) of Rebrickable CSV om ze bij te bestellen. |
@@ -66,7 +66,8 @@ Alle sleutels zijn optioneel en worden alleen lokaal opgeslagen (`data/instellin
 
 | | |
 |---|---|
-| ![Mijn sets](screenshots/mijn_sets.png) | ![Bakken](screenshots/bakken.png) |
+| ![Mijn sets](screenshots/mijn_sets.png) | ![Set zoeken op trefwoord](screenshots/set_zoeken.png) |
+| ![Bakken](screenshots/bakken.png) | ![Instellingen](screenshots/instellingen.png) |
 | ![Zoeken](screenshots/zoeken.png) | ![Bouwen](screenshots/bouwen.png) |
 | ![Ontbrekend](screenshots/ontbrekend.png) | ![Set-detail](screenshots/set_detail.png) |
 

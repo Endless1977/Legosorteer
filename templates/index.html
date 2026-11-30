@@ -115,12 +115,16 @@
     <div class="paneel">
       <h2>Set toevoegen</h2>
       <div class="formrij">
-        <input id="ms-nummer" placeholder="Setnummer(s), bijv. 6080 of 10497-1, 31120" class="breed">
+        <div class="autocomplete breed">
+          <input id="ms-nummer" placeholder="Setnummer of trefwoorden, bijv. 6080 · kasteel · galaxy explorer · piraten schip" autocomplete="off">
+          <div class="ac-lijst set-ac verborgen" id="ms-ac"></div>
+        </div>
         <input id="ms-aantal" type="number" value="1" min="1" class="smal" title="Aantal">
         <select id="ms-staat"><option value="gebouwd">Gebouwd</option><option value="in doos">In doos</option><option value="nieuw (sealed)">Nieuw (sealed)</option><option value="uit elkaar">Uit elkaar</option><option value="incompleet">Incompleet</option></select>
-        <button class="knop" id="ms-toevoegen">＋ Toevoegen</button>
+        <button class="knop" id="ms-toevoegen">＋ Toevoegen / ⌕ Zoeken</button>
       </div>
-      <p class="hint">Na toevoegen zoekt de app automatisch bouwplannen, waarde en zeldzaamheid op (zie Instellingen).</p>
+      <p class="hint">Typ een setnummer en druk op Enter, of typ trefwoorden (Nederlands of Engels) en kies de juiste set uit de lijst.
+        Na toevoegen zoekt de app automatisch bouwplannen, waarde en zeldzaamheid op.</p>
       <p class="waarschuwing verborgen" id="ms-geen-db">⚠ Eerst de Rebrickable-database laden, anders kent de app geen setnummers.
         <button class="knop klein" data-ga="instellingen">Naar Instellingen › Database</button></p>
     </div>

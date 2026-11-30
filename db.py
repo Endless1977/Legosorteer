@@ -394,13 +394,65 @@ def themas(con):
     return sorted(rijen, key=lambda r: r["pad"].lower())
 
 
+# Nederlandse zoekwoorden -> Engelse woorden zoals Rebrickable ze gebruikt
+SYNONIEMEN = {
+    "kasteel": ["castle"], "burcht": ["castle", "fort"], "ridder": ["knight"], "ridders": ["knight"],
+    "piraat": ["pirate"], "piraten": ["pirate"], "schip": ["ship"], "boot": ["boat"], "zeilschip": ["ship"],
+    "ruimte": ["space"], "ruimteschip": ["spaceship", "starship", "space"], "raket": ["rocket"],
+    "brandweer": ["fire"], "brandweerauto": ["fire truck", "fire engine"], "politie": ["police"],
+    "ziekenhuis": ["hospital"], "ambulance": ["ambulance"], "trein": ["train"], "station": ["station"],
+    "auto": ["car"], "vrachtwagen": ["truck"], "vliegtuig": ["plane", "airplane", "aircraft"],
+    "helikopter": ["helicopter"], "vliegveld": ["airport"], "haven": ["harbor", "harbour"],
+    "huis": ["house", "home"], "boerderij": ["farm"], "school": ["school"], "dierentuin": ["zoo"],
+    "draak": ["dragon"], "tovenaar": ["wizard"], "heks": ["witch"], "dino": ["dino", "dinosaur"],
+    "dinosaurus": ["dinosaur"], "tempel": ["temple"], "molen": ["windmill", "mill"], "eiland": ["island"],
+    "kerst": ["christmas", "winter"], "winkel": ["shop", "store"], "bakker": ["bakery"], "garage": ["garage"],
+    "graafmachine": ["excavator", "digger"], "kraan": ["crane"], "bouwplaats": ["construction"],
+    "onderzeeer": ["submarine"], "onderzeeër": ["submarine"], "duiker": ["diver", "diving"],
+    "robot": ["robot", "mech"], "monster": ["monster"], "spook": ["ghost"], "spookhuis": ["haunted"],
+    "politiebureau": ["police station"], "brandweerkazerne": ["fire station"], "tankstation": ["gas station"],
+    "motor": ["motorcycle", "bike"], "fiets": ["bicycle", "bike"], "race": ["race", "racer"],
+    "raceauto": ["race car", "racer"], "stad": ["city", "town"], "dorp": ["village"], "bos": ["forest"],
+    "ijs": ["ice"], "sneeuw": ["snow"], "strand": ["beach"], "zee": ["sea", "ocean"], "bloem": ["flower"],
+    "bloemen": ["flower"], "boom": ["tree"], "paard": ["horse"], "hond": ["dog"], "kat": ["cat"],
+    "leeuw": ["lion"], "haai": ["shark"], "uil": ["owl"], "koning": ["king"], "koningin": ["queen"],
+    "prinses": ["princess"], "ster": ["star"], "sterren": ["star"], "oorlog": ["wars"], "maan": ["moon"],
+    "licht": ["light"], "lichtzwaard": ["lightsaber"], "minifiguur": ["minifigure"], "poppetje": ["minifigure"],
+    "stenen": ["bricks"], "steen": ["brick"], "doos": ["box", "bucket"], "emmer": ["bucket"],
+}
+
+
+def _varianten(woord):
+    w = woord.lower().strip()
+    uit = {w}
+    uit.update(SYNONIEMEN.get(w, []))
+    if w.endswith("en") and len(w) > 4:
+        uit.update(SYNONIEMEN.get(w[:-2], []))
+    if w.endswith("s") and len(w) > 3:
+        uit.add(w[:-1])
+    return [w] + sorted(v for v in uit if v and v != w)
+
+
 def zoek_sets(con, q="", theme=None, jaar_van=None, jaar_tot=None, min_stuks=None,
-              max_stuks=None, pagina=0, per_pagina=60):
+              max_stuks=None, pagina=0, per_pagina=60, los=False):
+    """Zoekt sets op trefwoorden (ook Nederlands), setnummer, thema, jaar en aantal stenen.
+
+    Resultaten met trefwoorden worden op waarschijnlijkheid gesorteerd. Zijn er geen treffers
+    waarin álle woorden voorkomen, dan wordt los gezocht (één van de woorden is genoeg).
+    """
+    q = (q or "").strip()
+    woorden = [w for w in q.replace(",", " ").split() if w]
     waar, par = [], []
-    if q:
-        for woord in q.split():
-            waar.append("(s.name LIKE ? OR s.set_num LIKE ? OR t.name LIKE ? OR tp.name LIKE ?)")
-            par += [f"%{woord}%", f"{woord}%", f"%{woord}%", f"%{woord}%"]
+    woord_sql = []
+    for woord in woorden:
+        delen = []
+        for v in _varianten(woord):
+            delen.append("(s.name LIKE ? OR s.set_num LIKE ? OR t.name LIKE ? OR tp.name LIKE ?)")
+            par_v = [f"%{v}%", f"{v}%", f"%{v}%", f"%{v}%"]
+            par += par_v
+        woord_sql.append("(" + " OR ".join(delen) + ")")
+    if woord_sql:
+        waar.append("(" + (" OR " if los else " AND ").join(woord_sql) + ")")
     if theme:
         ids = thema_en_kinderen(con, int(theme))
         waar.append(f"s.theme_id IN ({','.join('?' * len(ids))})")
@@ -411,14 +463,61 @@ def zoek_sets(con, q="", theme=None, jaar_van=None, jaar_tot=None, min_stuks=Non
             waar.append(f"{kol} {op} ?")
             par.append(int(w))
     sql_waar = ("WHERE " + " AND ".join(waar)) if waar else ""
-    basis = f"""FROM sets s LEFT JOIN themes t ON t.id=s.theme_id
-                LEFT JOIN themes tp ON tp.id=t.parent_id {sql_waar}"""
-    totaal = con.execute(f"SELECT COUNT(*) {basis}", par).fetchone()[0]
-    eerste = q.split()[0] if q else ""
-    rijen = con.execute(f"""SELECT s.*, t.name thema, (SELECT 1 FROM mijn_sets m WHERE m.set_num=s.set_num) bezit
-        {basis} ORDER BY (s.set_num LIKE ?) DESC, (s.name LIKE ?) DESC, (s.num_parts>0) DESC, s.year DESC, s.set_num
-        LIMIT ? OFFSET ?""", par + [f"{eerste}-%", f"%{eerste}%", per_pagina, int(pagina) * per_pagina]).fetchall()
-    return {"totaal": totaal, "sets": [dict(r) for r in rijen]}
+    sql = f"""SELECT s.*, t.name thema, tp.name hoofdthema,
+            (SELECT 1 FROM mijn_sets m WHERE m.set_num=s.set_num) bezit
+        FROM sets s LEFT JOIN themes t ON t.id=s.theme_id LEFT JOIN themes tp ON tp.id=t.parent_id {sql_waar}"""
+
+    if not woorden:
+        totaal = con.execute(f"SELECT COUNT(*) FROM ({sql})", par).fetchone()[0]
+        rijen = con.execute(sql + " ORDER BY s.year DESC, s.set_num LIMIT ? OFFSET ?",
+                            par + [per_pagina, int(pagina) * per_pagina]).fetchall()
+        return {"totaal": totaal, "sets": [dict(r) for r in rijen], "los": False}
+
+    rijen = [dict(r) for r in con.execute(sql + " LIMIT 5000", par)]
+    if not rijen and not los and len(woorden) > 1:
+        uit = zoek_sets(con, q, theme, jaar_van, jaar_tot, min_stuks, max_stuks, pagina, per_pagina, los=True)
+        uit["los"] = True
+        return uit
+    pakket = pakket_thema_ids(con)
+    varianten = [_varianten(w) for w in woorden]
+    for r in rijen:
+        naam = (r["name"] or "").lower()
+        thema = f"{r.get('thema') or ''} {r.get('hoofdthema') or ''}".lower()
+        score = 0.0
+        for vs in varianten:
+            nummer = r["set_num"].lower()
+            if any(ch.isdigit() for ch in vs[0]):   # alleen bij cijfers op setnummer letten
+                if any(nummer == v or nummer == v + "-1" for v in vs):
+                    score += 100
+                elif any(nummer.startswith(v) for v in vs):
+                    score += 40
+            if any(f" {v} " in f" {naam} " for v in vs):
+                score += 25          # heel woord in de naam
+            elif any(v in naam for v in vs):
+                score += 15          # deel van de naam
+            if any(v in thema for v in vs):
+                score += 8 if any(v in naam for v in vs) else 18   # thema telt mee als het niet in de naam staat
+        if varianten and all(any(v in naam for v in vs) for vs in varianten):
+            score += 20              # alle woorden in de naam
+        if r["num_parts"]:
+            score += min(12, r["num_parts"] ** 0.5 / 3)   # echte bouwsets boven boekjes/sleutelhangers
+        else:
+            score -= 25
+        if r["theme_id"] in pakket:
+            score -= 15
+        basis_nr = r["set_num"].split("-")[0]
+        if basis_nr.isdigit() and len(basis_nr) >= 9:
+            score -= 20              # ISBN-nummers: boeken
+        elif not any(ch.isdigit() for ch in basis_nr):
+            score -= 10              # codes als HPEXPRESS: promoties/merchandise
+        if r["set_num"].endswith("-1"):
+            score += 3               # hoofdversie boven varianten
+        if r.get("bezit"):
+            score += 5
+        r["score"] = round(score, 1)
+    rijen.sort(key=lambda r: (-r["score"], -(r["year"] or 0)))
+    begin = int(pagina) * per_pagina
+    return {"totaal": len(rijen), "sets": rijen[begin:begin + per_pagina], "los": los}
 
 
 def set_info(con, set_num):

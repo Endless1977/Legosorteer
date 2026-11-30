@@ -266,3 +266,13 @@ input[type=checkbox]{accent-color:var(--cyaan)}
   .bouw{grid-template-columns:80px 1fr}
 }
 .waarschuwing{border:1px solid var(--oranje);background:#2a1405cc;border-radius:9px;padding:10px 14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.set-ac{max-height:480px}
+.set-ac .sac{display:grid;grid-template-columns:84px 1fr auto;gap:12px;align-items:center;padding:7px 10px;cursor:pointer;border-bottom:1px solid #12294a}
+.set-ac .sac:hover,.set-ac .sac.actief{background:#123462}
+.set-ac .sac img{width:84px;height:60px;object-fit:contain;background:#fff;border-radius:6px}
+.set-ac .sac small{color:var(--dof);display:block}
+.set-ac .sac .plus{font-size:13px;color:var(--cyaan);white-space:nowrap}
+.set-ac .ac-kop,.set-ac .ac-voet{padding:8px 12px;color:var(--dof);font-size:13px}
+.set-ac .ac-voet{display:flex;gap:10px;justify-content:space-between;align-items:center;position:sticky;bottom:0;background:#06101f;border-top:1px solid #1d4677}
+.kaart{position:relative}
+.kaart .snel{position:absolute;top:8px;right:8px;z-index:2}
