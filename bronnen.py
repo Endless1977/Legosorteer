@@ -35,20 +35,34 @@ def links(set_num, bl_id=None):
 # ------------------------------------------------------------ instructies
 
 def lego_instructies(set_num):
-    """Zoekt PDF's op de LEGO bouwinstructie-pagina."""
+    """Zoekt PDF's op de LEGO bouwinstructie-pagina (zonder sleutel)."""
     n = lego_nummer(set_num)
-    url = f"https://www.lego.com/en-us/service/building-instructions/{n}"
-    r = requests.get(url, headers=UA, timeout=20)
-    if r.status_code != 200:
-        return []
-    tekst = r.text.replace("\\u002F", "/").replace("\\/", "/")
-    gezien, uit = set(), []
-    for m in re.finditer(r'https://www\.lego\.com/cdn/product-assets/product\.bi\.[a-z.]*pdf/[^"\'\s\\]+?\.pdf', tekst):
-        u = m.group(0)
-        if u in gezien:
+    uit, gezien = [], set()
+    for taal in ("en-us", "nl-nl"):
+        url = f"https://www.lego.com/{taal}/service/building-instructions/{n}"
+        r = requests.get(url, headers={**UA, "Accept-Language": "en-US,en;q=0.8"}, timeout=25)
+        if r.status_code != 200:
             continue
-        gezien.add(u)
-        uit.append({"url": u, "titel": f"Boekje {len(uit) + 1}", "bron": "LEGO"})
+        tekst = r.text.replace("\\u002F", "/").replace("\\/", "/")
+        # 1) gestructureerde data: "pdfLocation":"...pdf" met een omschrijving in de buurt
+        for m in re.finditer(r'"pdfLocation"\s*:\s*"([^"]+?\.pdf)"', tekst):
+            u = m.group(1)
+            if u.startswith("//"):
+                u = "https:" + u
+            if u in gezien:
+                continue
+            gezien.add(u)
+            omgeving = tekst[max(0, m.start() - 600): m.end() + 600]
+            d = re.search(r'"description"\s*:\s*"([^"]{1,120})"', omgeving)
+            uit.append({"url": u, "titel": (d.group(1) if d else f"Boekje {len(uit) + 1}"), "bron": "LEGO"})
+        # 2) losse links naar de PDF-opslag van LEGO
+        for m in re.finditer(r'https?://(?:www\.)?lego\.com/(?:cdn/product-assets/product\.bi\.[a-z.]*pdf|biassets/[^"\'\s]*?)/[^"\'\s\\]+?\.pdf', tekst):
+            u = m.group(0)
+            if u not in gezien:
+                gezien.add(u)
+                uit.append({"url": u, "titel": f"Boekje {len(uit) + 1}", "bron": "LEGO"})
+        if uit:
+            break
     return uit
 
 
@@ -72,10 +86,11 @@ def brickset_set(sleutel, set_num):
     s = d["sets"][0]
     lc = s.get("LEGOCom", {}) or {}
     prijs = None
-    for land in ("DE", "UK", "US"):
+    for land, valuta in (("DE", "EUR"), ("UK", "GBP"), ("US", "USD"), ("CA", "CAD")):
         p = (lc.get(land) or {}).get("retailPrice")
         if p:
-            prijs = {"bedrag": p, "land": land}
+            eur = naar_eur(float(p), valuta)
+            prijs = {"bedrag": p, "valuta": valuta, "land": land, "eur": round(eur, 2) if eur else None}
             break
     return {"beschikbaarheid": s.get("availability"), "adviesprijs": prijs,
             "beoordeling": s.get("rating"), "eigenaren": (s.get("collections") or {}).get("ownedBy"),
@@ -83,7 +98,100 @@ def brickset_set(sleutel, set_num):
             "uitgebracht": s.get("launchDate"), "uit_productie": s.get("exitDate")}
 
 
-# ------------------------------------------------------------ waarde
+# ------------------------------------------------------------ valuta
+
+_koersen = {"tijd": 0, "eur": {"EUR": 1.0}}
+
+
+def ecb_koersen():
+    """Dagkoersen van de Europese Centrale Bank (1 EUR = x valuta). Eén keer per dag opgehaald."""
+    if time.time() - _koersen["tijd"] < 86400 and len(_koersen["eur"]) > 1:
+        return _koersen["eur"]
+    try:
+        r = requests.get("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml", headers=UA, timeout=15)
+        k = {"EUR": 1.0}
+        for m in re.finditer(r"currency='([A-Z]{3})'\s+rate='([\d.]+)'", r.text):
+            k[m.group(1)] = float(m.group(2))
+        if len(k) > 5:
+            _koersen.update(tijd=time.time(), eur=k)
+    except Exception:  # noqa
+        pass
+    if len(_koersen["eur"]) == 1:   # noodkoersen als de ECB niet bereikbaar is
+        _koersen["eur"].update({"USD": 1.08, "GBP": 0.85, "CAD": 1.47, "AUD": 1.63})
+    return _koersen["eur"]
+
+
+def naar_eur(bedrag, valuta):
+    if bedrag is None:
+        return None
+    valuta = (valuta or "EUR").upper()
+    k = ecb_koersen().get(valuta)
+    return bedrag / k if k else None
+
+
+# ------------------------------------------------------------ waarde: openbare BrickLink-prijsgids
+
+_VALUTA = {"US $": "USD", "$": "USD", "EUR": "EUR", "€": "EUR", "GBP": "GBP", "£": "GBP",
+           "CA $": "CAD", "AU $": "AUD", "CHF": "CHF", "DKK": "DKK", "SEK": "SEK", "PLN": "PLN"}
+_GELD = re.compile(r"~?\s*(US \$|CA \$|AU \$|EUR|GBP|CHF|DKK|SEK|PLN|€|£|\$)\s*([\d.,]+)")
+
+
+def _getal(t):
+    t = t.strip()
+    if "," in t and "." in t:
+        t = t.replace(",", "") if t.rfind(".") > t.rfind(",") else t.replace(".", "").replace(",", ".")
+    elif "," in t:
+        t = t.replace(",", ".") if len(t.split(",")[-1]) == 2 else t.replace(",", "")
+    return float(t)
+
+
+def _prijs_blok(tekst):
+    def geld(label):
+        m = re.search(re.escape(label) + r"\s*\|*\s*" + _GELD.pattern, tekst)
+        if not m:
+            return None
+        return naar_eur(_getal(m.group(2)), _VALUTA.get(m.group(1), "USD"))
+
+    def aantal(label):
+        m = re.search(re.escape(label) + r"\s*\|*\s*([\d,.]+)", tekst)
+        return int(_getal(m.group(1))) if m else 0
+    return {"gem": round(geld("Avg Price:") or 0, 2), "min": round(geld("Min Price:") or 0, 2),
+            "max": round(geld("Max Price:") or 0, 2), "stuks": aantal("Total Qty:"),
+            "partijen": aantal("Times Sold:") or aantal("Total Lots:"), "valuta": "EUR"}
+
+
+def bricklink_prijsgids(bl_id, soort="S"):
+    """Leest de openbare prijsgids-pagina van BrickLink (geen account of API nodig).
+
+    Kolommen op die pagina: verkocht laatste 6 mnd (nieuw, gebruikt) en nu te koop (nieuw, gebruikt).
+    Lege kolommen tonen '(Unavailable)'. Bedragen worden met ECB-koersen naar euro omgerekend.
+    """
+    r = requests.get("https://www.bricklink.com/catalogPG.asp", params={soort: bl_id},
+                     headers={**UA, "Accept": "text/html", "Accept-Language": "en-US,en;q=0.8"}, timeout=25)
+    if r.status_code != 200:
+        raise RuntimeError(f"BrickLink gaf status {r.status_code}")
+    html = r.text
+    if "Times Sold" not in html and "Total Lots" not in html and "Unavailable" not in html:
+        raise RuntimeError("prijsgids niet gevonden (geblokkeerd of onbekend setnummer)")
+    tekst = re.sub(r"<[^>]+>", "|", html)
+    tekst = re.sub(r"&nbsp;|&#160;", " ", tekst)
+    tekst = re.sub(r"\s+", " ", tekst)
+    tekst = re.sub(r"(\s*\|\s*)+", " | ", tekst)
+    # volgorde van kolommen bepalen: elk blok begint met Times Sold / Total Lots, of is (Unavailable)
+    gebeurtenissen = [(m.start(), m.group(0)) for m in re.finditer(r"\(Unavailable\)|Times Sold:|Total Lots:", tekst)]
+    kolommen = []
+    for i, (pos, soort_ev) in enumerate(gebeurtenissen):
+        eind = gebeurtenissen[i + 1][0] if i + 1 < len(gebeurtenissen) else len(tekst)
+        kolommen.append(None if soort_ev.startswith("(") else _prijs_blok(tekst[pos:eind]))
+    namen = ["nieuw_verkocht", "gebruikt_verkocht", "nieuw_aanbod", "gebruikt_aanbod"]
+    uit = {naam: kol for naam, kol in zip(namen, kolommen) if kol}
+    if not uit:
+        raise RuntimeError("geen prijzen gevonden op de prijsgids-pagina")
+    uit["bron"] = "BrickLink prijsgids"
+    return uit
+
+
+# ------------------------------------------------------------ waarde: BrickLink API (alleen verkopers)
 
 def _bl_auth(inst):
     from requests_oauthlib import OAuth1
@@ -110,10 +218,13 @@ def bricklink_prijs(inst, bl_id, soort="SET"):
             if d.get("meta", {}).get("code") != 200:
                 raise RuntimeError(d.get("meta", {}).get("description", "BrickLink fout"))
             p = d["data"]
+            v = p.get("currency_code") or "EUR"
             uit[f"{label}_{'verkocht' if gids == 'sold' else 'aanbod'}"] = {
-                "gem": float(p.get("avg_price") or 0), "min": float(p.get("min_price") or 0),
-                "max": float(p.get("max_price") or 0), "stuks": p.get("total_quantity", 0),
-                "partijen": p.get("unit_quantity", 0), "valuta": p.get("currency_code")}
+                "gem": round(naar_eur(float(p.get("avg_price") or 0), v) or 0, 2),
+                "min": round(naar_eur(float(p.get("min_price") or 0), v) or 0, 2),
+                "max": round(naar_eur(float(p.get("max_price") or 0), v) or 0, 2),
+                "stuks": p.get("total_quantity", 0), "partijen": p.get("unit_quantity", 0), "valuta": "EUR"}
+    uit["bron"] = "BrickLink API"
     return uit
 
 
@@ -178,16 +289,32 @@ def brickognize(beeld_bytes, bestandsnaam="scan.jpg"):
 
 # ------------------------------------------------------------ PDF's opslaan
 
+def pdf_paginas(pad):
+    try:
+        from pypdf import PdfReader
+        return len(PdfReader(pad).pages)
+    except Exception:  # noqa
+        try:
+            data = open(pad, "rb").read()
+            return len(re.findall(rb"/Type\s*/Page[^s]", data)) or None
+        except OSError:
+            return None
+
+
 def download_pdfs(instructies, map_doel):
     os.makedirs(map_doel, exist_ok=True)
     opgeslagen = []
     for i, ins in enumerate(instructies, 1):
-        naam = re.sub(r"[^\w.-]+", "_", ins.get("titel") or f"boekje_{i}")[:60]
+        naam = re.sub(r"[^\w.-]+", "_", ins.get("titel") or f"boekje_{i}").strip("_")[:60] or f"boekje_{i}"
         pad = os.path.join(map_doel, f"{i:02d}_{naam}.pdf")
-        if not os.path.exists(pad):
-            r = requests.get(ins["url"], headers=UA, timeout=120)
+        if not os.path.exists(pad) or os.path.getsize(pad) < 1000:
+            r = requests.get(ins["url"], headers=UA, timeout=180)
             r.raise_for_status()
-            with open(pad, "wb") as f:
+            if not r.content.startswith(b"%PDF"):
+                raise RuntimeError(f"{ins['url']} is geen PDF")
+            tmp = pad + ".deel"
+            with open(tmp, "wb") as f:
                 f.write(r.content)
+            os.replace(tmp, pad)
         opgeslagen.append(pad)
     return opgeslagen

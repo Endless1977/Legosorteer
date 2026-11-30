@@ -4,6 +4,8 @@
 
 ![Dashboard](screenshots/dashboard.png)
 
+![Builder](screenshots/builder.png)
+
 ## Wat kan het?
 
 | Onderdeel | Wat het doet |
@@ -15,7 +17,9 @@
 | **Bouwplan** | Rekent uit welke sets je **tegelijk** kunt bouwen zonder een steen dubbel te gebruiken. |
 | **Ontbrekend** | Per set de lijst met ontbrekende stenen, te exporteren als BrickLink wanted list (XML) of Rebrickable CSV om ze bij te bestellen. |
 | **Scanner** | Camera of foto: de steen wordt herkend via Brickognize en met één klik in je bak gezet. |
-| **Uniek / waarde** | Telt onderdelen die in geen enkele andere set voorkomen en geeft een zeldzaamheidsscore. Met BrickLink-sleutels krijg je ook de gemiddelde verkoopprijs (nieuw en gebruikt) en het aanbod. |
+| **Uniek / waarde** | Telt onderdelen die in geen enkele andere set voorkomen en geeft een zeldzaamheidsscore. Marktwaarde (gemiddelde verkoopprijs nieuw en gebruikt, en het aanbod) komt van de openbare BrickLink-prijsgids, zonder account. De winkelprijs komt van Brickset. Alles in euro (dagkoers ECB). |
+| **Handleidingen** | Van al je sets worden de officiële bouwinstructies (PDF) automatisch gedownload naar `data/bouwplannen/`: bij het toevoegen, bij het opstarten en met één knop in de Builder. Ook kun je een eigen PDF toevoegen. |
+| **Builder** | Lees de handleiding als echt papier op een snijmat: slepen om te schuiven, scrollen om te zoomen (rond de muis), Shift+scroll of rechts-slepen om te draaien, knijpen en draaien met twee vingers op een touchscreen. Vink stappen af met een dubbelklik of de ✓-modus, markeer pagina's als klaar en ga de volgende dag verder waar je was: pagina, zoom en draaiing worden onthouden. |
 
 ### Slim matchen
 - **Vermiste stenen**: je stelt zelf in hoe compleet een set minimaal moet zijn (standaard 85%).
@@ -54,13 +58,25 @@ Het importeren duurt ongeveer een halve minuut. Daarna werkt alles lokaal en sne
 | Rebrickable (CSV) | catalogus, inventarissen, kleuren, koppeling naar BrickLink-nummers | nee |
 | LEGO.com | officiële bouwinstructies (PDF), optioneel opslaan op schijf | nee |
 | Brickognize | steen herkennen van camerabeeld | nee |
-| Brickset | extra instructielinks, adviesprijs, beschikbaarheid | gratis sleutel |
-| BrickLink | marktwaarde en aanbod | gratis API-toegang (consumer key + token) |
+| BrickLink prijsgids | marktwaarde en aanbod (openbare pagina) | nee |
+| ECB | wisselkoersen naar euro | nee |
+| Brickset | winkelprijs, extra instructielinks, beschikbaarheid | gratis sleutel |
+| BrickLink API | alternatief voor de prijsgids, alleen voor verkopers | verkopersaccount |
 | Rebrickable API | alternatieve bouwwerken met dezelfde set | gratis sleutel |
 
 Alle sleutels zijn optioneel en worden alleen lokaal opgeslagen (`data/instellingen.json`). De app legt geen verbinding met gebruikersaccounts.
 
-> **BrickLink-tip:** bij het aanmaken van een token vraagt BrickLink om een IP-adres. Vul je eigen publieke IP in, of `0.0.0.0` voor alle adressen.
+### Sneltoetsen in de Builder
+
+| Toets | Actie |
+|---|---|
+| ← / → | vorige / volgende pagina |
+| + / − | zoomen |
+| R / Shift+R | 15° rechtsom / linksom draaien |
+| 0 | passend maken en rechtzetten |
+| V | vinkmodus aan/uit |
+| Spatie | pagina klaar en door naar de volgende |
+| F | volledig scherm |
 
 ## Screenshots
 
@@ -70,13 +86,15 @@ Alle sleutels zijn optioneel en worden alleen lokaal opgeslagen (`data/instellin
 | ![Bakken](screenshots/bakken.png) | ![Instellingen](screenshots/instellingen.png) |
 | ![Zoeken](screenshots/zoeken.png) | ![Bouwen](screenshots/bouwen.png) |
 | ![Ontbrekend](screenshots/ontbrekend.png) | ![Set-detail](screenshots/set_detail.png) |
+| ![Builder](screenshots/builder.png) | |
 
 ## Bestanden
 
 ```
 legosorteer.py   webserver + API (Flask)
 db.py            import van de Rebrickable-CSV's, zoeken, matching, bouwplan
-bronnen.py       LEGO, Brickset, BrickLink, Rebrickable API, Brickognize
+bronnen.py       LEGO, Brickset, BrickLink-prijsgids, ECB, Rebrickable API, Brickognize
+static/builder.js  handleiding-viewer (pdf.js, Apache-2.0, in static/vendor)
 templates/       interface
 static/          stijl, script, wapen
 data/            database, instellingen, opgeslagen PDF's (niet in git)

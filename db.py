@@ -55,6 +55,10 @@ def init_eigen_tabellen(con):
     CREATE TABLE IF NOT EXISTS acties(id INTEGER PRIMARY KEY AUTOINCREMENT, tijd REAL,
         soort TEXT, titel TEXT, detail TEXT, img TEXT);
     CREATE TABLE IF NOT EXISTS meta(sleutel TEXT PRIMARY KEY, waarde TEXT);
+    CREATE TABLE IF NOT EXISTS bouw_paginas(set_num TEXT, boekje TEXT, pagina INTEGER, klaar INTEGER DEFAULT 0,
+        vinkjes TEXT DEFAULT '[]', tijd REAL, PRIMARY KEY(set_num, boekje, pagina));
+    CREATE TABLE IF NOT EXISTS bouw_positie(set_num TEXT PRIMARY KEY, boekje TEXT, pagina INTEGER,
+        beeld TEXT, tijd REAL);
     """)
     con.commit()
 

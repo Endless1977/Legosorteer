@@ -4,6 +4,7 @@ Start:  python legosorteer.py   (opent http://127.0.0.1:5077 in je browser)
 """
 import base64
 import csv
+import mimetypes
 import io
 import json
 import os
@@ -17,7 +18,11 @@ from flask import Flask, Response, jsonify, render_template, request, send_from_
 import bronnen
 import db
 
-VERSIE = "1.1.0"
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("application/pdf", ".pdf")
+
+VERSIE = "1.2.0"
 POORT = int(os.environ.get("LEGOSORTEER_POORT", "5077"))
 INST_PAD = os.path.join(db.DATA, "instellingen.json")
 PDF_MAP = os.path.join(db.DATA, "bouwplannen")
@@ -26,7 +31,8 @@ STANDAARD = {
     "bricklink_consumer_key": "", "bricklink_consumer_secret": "",
     "bricklink_token": "", "bricklink_token_secret": "",
     "valuta": "EUR", "regio": "europe",
-    "auto_documentatie": True, "auto_pdf": False, "lego_scrapen": True,
+    "auto_documentatie": True, "auto_handleidingen": True, "lego_scrapen": True,
+    "prijsgids": True,
 }
 GEHEIM = [k for k in STANDAARD if k.endswith(("_key", "_secret", "_token"))]
 
@@ -108,7 +114,8 @@ def status():
             "onderdelen": db.tel(con, "parts") if aanwezig else 0,
             "import": db.voortgang,
             "bronnen": {"brickset": bool(i["brickset_key"]), "rebrickable": bool(i["rebrickable_key"]),
-                        "bricklink": bronnen.bricklink_ingesteld(i), "lego": i["lego_scrapen"]},
+                        "bricklink": bronnen.bricklink_ingesteld(i) or i["prijsgids"], "lego": i["lego_scrapen"]},
+            "handleidingen": dict(hl_status),
         })
 
 
@@ -221,11 +228,18 @@ def haal_extern(set_num, pdfs_opslaan=False):
             uit["brickset"] = bronnen.brickset_set(i["brickset_key"], set_num)
         except Exception as e:  # noqa
             uit["fouten"]["Brickset"] = str(e)
-    if bronnen.bricklink_ingesteld(i):
+    if i["prijsgids"]:
+        try:
+            uit["bricklink"] = bronnen.bricklink_prijsgids(bl_id)
+        except Exception as e:  # noqa
+            uit["fouten"]["BrickLink prijsgids"] = str(e)
+    if "bricklink" not in uit and bronnen.bricklink_ingesteld(i):
         try:
             uit["bricklink"] = bronnen.bricklink_prijs(i, bl_id)
         except Exception as e:  # noqa
-            uit["fouten"]["BrickLink"] = str(e)
+            uit["fouten"]["BrickLink API"] = str(e)
+    winkel = (uit.get("brickset") or {}).get("adviesprijs") or {}
+    uit["winkelprijs"] = winkel.get("eur")
     if i["rebrickable_key"]:
         try:
             uit["alternatieven"] = bronnen.rebrickable_alternatieven(i["rebrickable_key"], set_num)
@@ -238,6 +252,9 @@ def haal_extern(set_num, pdfs_opslaan=False):
             bronnen.download_pdfs(uit["instructies"], os.path.join(PDF_MAP, set_num))
         except Exception as e:  # noqa
             uit["fouten"]["PDF opslaan"] = str(e)
+    if not uit["instructies"]:
+        uit["fouten"].setdefault("Handleidingen", "geen PDF's gevonden bij LEGO.com" +
+                                 ("" if i["brickset_key"] else " (tip: vul een gratis Brickset-sleutel in)"))
     with con_lock:
         db.cache_set(con, "extern:" + set_num, uit)
     return uit
@@ -252,6 +269,161 @@ def api_extern(set_num):
     uit = haal_extern(set_num, b(d.get("pdfs")))
     uit["pdfs_lokaal"] = lokale_pdfs(set_num)
     return jsonify(uit)
+
+
+# ------------------------------------------------------------------ handleidingen (alle eigen sets)
+
+hl_status = {"bezig": False, "klaar": 0, "totaal": 0, "huidig": "", "fouten": [], "laatst": None}
+
+
+def download_alle_handleidingen(opnieuw=False):
+    if hl_status["bezig"]:
+        return
+    with con_lock:
+        sets = [r[0] for r in con.execute("SELECT set_num FROM mijn_sets ORDER BY toegevoegd")]
+    te_doen = [sn for sn in sets if opnieuw or not lokale_pdfs(sn)]
+    hl_status.update(bezig=True, klaar=0, totaal=len(te_doen), huidig="", fouten=[])
+    try:
+        for sn in te_doen:
+            hl_status["huidig"] = sn
+            try:
+                uit = haal_extern(sn, True)
+                if not lokale_pdfs(sn):
+                    hl_status["fouten"].append(f"{sn}: " + "; ".join(f"{k}: {v}" for k, v in uit["fouten"].items())[:200])
+            except Exception as e:  # noqa
+                hl_status["fouten"].append(f"{sn}: {e}")
+            hl_status["klaar"] += 1
+            time.sleep(1)   # vriendelijk voor de servers van LEGO
+        if te_doen:
+            with con_lock:
+                db.actie(con, "pdf", "Handleidingen gedownload",
+                         f"{hl_status['totaal'] - len(hl_status['fouten'])} van {hl_status['totaal']} sets")
+    finally:
+        hl_status.update(bezig=False, huidig="", laatst=time.time())
+
+
+@app.route("/api/handleidingen/alles", methods=["POST"])
+def api_hl_alles():
+    if (f := vereist_catalogus()):
+        return f
+    d = request.get_json(silent=True) or {}
+    threading.Thread(target=download_alle_handleidingen, args=(b(d.get("opnieuw")),), daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/handleidingen/status")
+def api_hl_status():
+    return jsonify(hl_status)
+
+
+# ------------------------------------------------------------------ builder
+
+def _paginas(set_num, bestand):
+    pad = os.path.join(PDF_MAP, set_num, bestand)
+    sleutel = f"paginas:{set_num}/{bestand}:{os.path.getsize(pad) if os.path.exists(pad) else 0}"
+    with con_lock:
+        n = db.cache_get(con, sleutel, 10 ** 9)
+    if n is None and os.path.exists(pad):
+        n = bronnen.pdf_paginas(pad)
+        with con_lock:
+            db.cache_set(con, sleutel, n)
+    return n
+
+
+def bouw_voortgang_kort(set_num):
+    boekjes = [p.rsplit("/", 1)[-1] for p in lokale_pdfs(set_num)]
+    if not boekjes:
+        return None
+    totaal = sum(_paginas(set_num, b_) or 0 for b_ in boekjes)
+    with con_lock:
+        klaar = con.execute("SELECT COUNT(*) FROM bouw_paginas WHERE set_num=? AND klaar=1", (set_num,)).fetchone()[0]
+    return {"klaar": klaar, "totaal": totaal, "procent": round(100.0 * klaar / totaal, 1) if totaal else 0}
+
+
+@app.route("/api/builder/sets")
+def builder_sets():
+    if (f := vereist_catalogus()):
+        return f
+    with con_lock:
+        rijen = [dict(r) for r in con.execute("""SELECT m.set_num, s.name, s.year, s.img_url, s.num_parts
+            FROM mijn_sets m LEFT JOIN sets s ON s.set_num=m.set_num ORDER BY m.toegevoegd DESC""")]
+        posities = {r["set_num"]: r["tijd"] for r in con.execute("SELECT set_num, tijd FROM bouw_positie")}
+    for r in rijen:
+        r["boekjes"] = len(lokale_pdfs(r["set_num"]))
+        r["voortgang"] = bouw_voortgang_kort(r["set_num"])
+        r["laatst"] = posities.get(r["set_num"])
+    # laatst gebouwd bovenaan
+    rijen.sort(key=lambda r: -(r["laatst"] or 0))
+    return jsonify(rijen)
+
+
+@app.route("/api/builder/<set_num>")
+def builder_set(set_num):
+    set_num = db.set_num_norm(set_num)
+    boekjes = []
+    for url in lokale_pdfs(set_num):
+        naam = url.rsplit("/", 1)[-1]
+        titel = os.path.splitext(naam)[0]
+        titel = titel[3:] if titel[:2].isdigit() and titel[2:3] == "_" else titel
+        boekjes.append({"bestand": naam, "url": url, "titel": titel.replace("_", " "), "paginas": _paginas(set_num, naam)})
+    with con_lock:
+        pagina_data = {}
+        for r in con.execute("SELECT boekje, pagina, klaar, vinkjes FROM bouw_paginas WHERE set_num=?", (set_num,)):
+            pagina_data.setdefault(r["boekje"], {})[str(r["pagina"])] = {
+                "klaar": bool(r["klaar"]), "vinkjes": json.loads(r["vinkjes"] or "[]")}
+        pos = con.execute("SELECT * FROM bouw_positie WHERE set_num=?", (set_num,)).fetchone()
+        info = db.set_info(con, set_num)
+    return jsonify({"set": info, "boekjes": boekjes, "paginas": pagina_data,
+                    "positie": dict(pos) if pos else None, "voortgang": bouw_voortgang_kort(set_num)})
+
+
+@app.route("/api/builder/<set_num>/pagina", methods=["POST"])
+def builder_pagina(set_num):
+    d = request.get_json(silent=True) or {}
+    vinkjes = [[round(float(x), 4), round(float(y), 4)] for x, y in (d.get("vinkjes") or [])][:200]
+    with con_lock:
+        con.execute("""INSERT INTO bouw_paginas(set_num, boekje, pagina, klaar, vinkjes, tijd) VALUES(?,?,?,?,?,?)
+            ON CONFLICT(set_num, boekje, pagina) DO UPDATE SET klaar=excluded.klaar, vinkjes=excluded.vinkjes,
+            tijd=excluded.tijd""", (db.set_num_norm(set_num), d["boekje"], int(d["pagina"]),
+                                    1 if d.get("klaar") else 0, json.dumps(vinkjes), time.time()))
+        con.commit()
+    return jsonify({"ok": True, "voortgang": bouw_voortgang_kort(db.set_num_norm(set_num))})
+
+
+@app.route("/api/builder/<set_num>/positie", methods=["POST"])
+def builder_positie(set_num):
+    d = request.get_json(silent=True) or {}
+    with con_lock:
+        con.execute("""INSERT OR REPLACE INTO bouw_positie(set_num, boekje, pagina, beeld, tijd) VALUES(?,?,?,?,?)""",
+                    (db.set_num_norm(set_num), d.get("boekje"), int(d.get("pagina", 1)),
+                     json.dumps(d.get("beeld") or {}), time.time()))
+        con.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/builder/<set_num>/reset", methods=["POST"])
+def builder_reset(set_num):
+    with con_lock:
+        con.execute("DELETE FROM bouw_paginas WHERE set_num=?", (db.set_num_norm(set_num),))
+        con.execute("DELETE FROM bouw_positie WHERE set_num=?", (db.set_num_norm(set_num),))
+        con.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/builder/<set_num>/upload", methods=["POST"])
+def builder_upload(set_num):
+    """Eigen PDF toevoegen (bijv. een gescande of zelf gevonden handleiding)."""
+    set_num = db.set_num_norm(set_num)
+    f = request.files.get("bestand")
+    if not f or not f.filename.lower().endswith(".pdf"):
+        return jsonify({"fout": "Kies een PDF-bestand"}), 400
+    m = os.path.join(PDF_MAP, set_num)
+    os.makedirs(m, exist_ok=True)
+    nr = len(lokale_pdfs(set_num)) + 1
+    import re as _re
+    naam = _re.sub(r"[^\w.-]+", "_", os.path.splitext(f.filename)[0]).strip("_")[:60] or "handleiding"
+    f.save(os.path.join(m, f"{nr:02d}_{naam}.pdf"))
+    return jsonify({"ok": True})
 
 
 # ------------------------------------------------------------------ mijn sets
@@ -274,6 +446,8 @@ def mijnsets():
             d["waarde_gebruikt"] = (blp.get("gebruikt_verkocht") or {}).get("gem")
             d["instructies"] = len((e or {}).get("instructies") or [])
             d["pdfs_lokaal"] = len(lokale_pdfs(d["set_num"]))
+            d["winkelprijs"] = (e or {}).get("winkelprijs")
+            d["voortgang"] = bouw_voortgang_kort(d["set_num"])
             uit.append(d)
     return jsonify(uit)
 
@@ -302,7 +476,7 @@ def mijnsets_toevoegen():
         def werk():
             for sn in toegevoegd:
                 try:
-                    haal_extern(sn, i["auto_pdf"])
+                    haal_extern(sn, i["auto_handleidingen"])
                 except Exception:  # noqa
                     pass
         threading.Thread(target=werk, daemon=True).start()
@@ -592,12 +766,16 @@ def dashboard():
         uit["families"] = fam
         m = db.meta(con, "laatste_match")
         uit["match"] = json.loads(m) if m else None
-        totaal = 0.0
-        for (sn, aantal) in con.execute("SELECT set_num, aantal FROM mijn_sets"):
+        totaal, winkel = 0.0, 0.0
+        for (sn, aantal) in con.execute("SELECT set_num, aantal FROM mijn_sets").fetchall():
             e = db.cache_get(con, "extern:" + sn, 10 ** 9) or {}
-            g = ((e.get("bricklink") or {}).get("gebruikt_verkocht") or {}).get("gem") or 0
+            bl = e.get("bricklink") or {}
+            g = (bl.get("gebruikt_verkocht") or {}).get("gem") or (bl.get("nieuw_verkocht") or {}).get("gem") \
+                or e.get("winkelprijs") or 0
             totaal += g * (aantal or 1)
+            winkel += (e.get("winkelprijs") or 0) * (aantal or 1)
         uit["waarde"] = round(totaal, 2)
+        uit["winkelwaarde"] = round(winkel, 2)
     return jsonify(uit)
 
 
@@ -625,6 +803,8 @@ if __name__ == "__main__":
     print(f"Legosorteer {VERSIE} draait op {url}  (Ctrl+C om te stoppen)")
     print(f"Python {platform.python_version()} · SQLite {sqlite3.sqlite_version} · data: {db.DATA}")
     print("Database:", "geladen" if db.catalogus_aanwezig(con) else "NOG NIET GELADEN - ga naar Instellingen › Database")
+    if inst()["auto_handleidingen"] and db.catalogus_aanwezig(con):
+        threading.Timer(4, download_alle_handleidingen).start()
     if not os.environ.get("LEGOSORTEER_GEEN_BROWSER"):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     app.run(host="127.0.0.1", port=POORT, debug=False, threaded=True)

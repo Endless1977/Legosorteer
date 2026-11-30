@@ -35,6 +35,7 @@ function toast(t, fout = false) {
   clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add("verborgen"), fout ? 6000 : 3000);
 }
 const fout = e => toast(e.message || String(e), true);
+window.toast = toast;
 
 /* ---------------------------------------------------------- navigatie */
 function gaNaar(tab, sub) {
@@ -44,12 +45,14 @@ function gaNaar(tab, sub) {
   if (tab === "dashboard") laadDashboard();
   if (tab === "inventaris") { laadMijnSets(); laadBakken(); }
   if (tab === "instellingen") { laadInstellingen(); toonDbStatus(); }
+  if (tab === "builder" && window.Builder) window.Builder.laad();
   window.scrollTo(0, 0);
 }
 function toonSub(sub) {
   $$(".subtabs button").forEach(b => b.classList.toggle("actief", b.dataset.sub === sub));
   $$(".sub").forEach(s => s.classList.toggle("verborgen", s.id !== "sub-" + sub));
 }
+window.gaNaar = gaNaar;
 $$(".tabs button").forEach(b => b.onclick = () => gaNaar(b.dataset.tab));
 document.addEventListener("click", e => {
   const g = e.target.closest("[data-ga]");
@@ -90,6 +93,7 @@ async function laadDashboard() {
   $("#s-stenen").textContent = nl(d.stenen);
   $("#s-sets").textContent = nl(d.sets);
   $("#s-waarde").textContent = d.waarde ? euro(d.waarde) : "—";
+  $("#s-waarde").title = d.winkelwaarde ? `Winkelwaarde: ${euro(d.winkelwaarde)}` : "";
   const pct = d.match ? d.match.procent : 0;
   $("#ring-pct").textContent = Math.round(pct) + "%";
   $("#ring-voor").style.strokeDashoffset = 314 - 314 * pct / 100;
@@ -299,9 +303,12 @@ async function laadMijnSets() {
         <small>${esc(s.thema || "")} · ${s.aantal}× · ${esc(s.staat)}</small>
         <div>${z ? `<span class="badge ${z.label.split(" ")[0]}">${z.label}</span>` : `<span class="badge">zoeken…</span>`}
           <span class="badge">📘 ${s.instructies || 0}</span>${s.pdfs_lokaal ? `<span class="badge">💾 ${s.pdfs_lokaal}</span>` : ""}</div>
-        <small>Waarde: ${s.waarde_gebruikt ? `${euro(s.waarde_gebruikt)} gebruikt / ${euro(s.waarde_nieuw)} nieuw` : "—"}</small></div></div>`;
+        <small>Winkel: ${euro(s.winkelprijs)} · Markt: ${s.waarde_gebruikt || s.waarde_nieuw ? `${euro(s.waarde_gebruikt)} gebr. / ${euro(s.waarde_nieuw)} nieuw` : "—"}</small>
+        ${s.voortgang && s.voortgang.totaal ? `<small>🛠 Gebouwd: ${s.voortgang.procent}%</small><div class="vg-balk"><i style="width:${s.voortgang.procent}%"></i></div>` : ""}
+        <div><button class="knop klein ${s.pdfs_lokaal ? "" : "donker"} naar-builder" data-set="${esc(s.set_num)}">▤ ${s.pdfs_lokaal ? "Bouwen" : "Handleiding"}</button></div></div></div>`;
     }).join("") : `<p class="hint">Nog geen sets. Voeg hierboven je setnummers toe.</p>`;
     $$(".kaart", el).forEach(k => k.onclick = () => toonSet(k.dataset.set));
+    $$(".naar-builder", el).forEach(b => b.onclick = e => { e.stopPropagation(); window.Builder && window.Builder.open(b.dataset.set); });
   } catch (e) { el.innerHTML = `<p class="hint">${esc(e.message)}</p>`; }
 }
 
@@ -518,6 +525,7 @@ async function toonSet(sn) {
         </div>
         <div class="formrij">
           ${s.bezit ? "" : `<button class="knop" id="ds-bezit">＋ Mijn sets</button>`}
+          ${s.pdfs_lokaal && s.pdfs_lokaal.length ? `<button class="knop" id="ds-builder">▤ Open in Builder</button>` : ""}
           <button class="knop donker" id="ds-vergelijk">⚒ Vergelijk met mijn bakken</button>
           <button class="knop donker" id="ds-uitelkaar">⇲ Uit elkaar → bakken</button>
           ${s.bezit ? `<button class="knop rood klein" id="ds-weg">Uit mijn sets</button>` : ""}
@@ -538,6 +546,7 @@ async function toonSet(sn) {
     await api("/api/mijnsets/" + encodeURIComponent(s.set_num), {method: "DELETE"}).catch(fout); toonSet(s.set_num); laadMijnSets();
   });
   $("#ds-vergelijk").onclick = () => toonOntbrekend(s.set_num);
+  $("#ds-builder") && ($("#ds-builder").onclick = () => { $("#modal").classList.add("verborgen"); window.Builder && window.Builder.open(s.set_num); });
   $("#ds-uitelkaar").onclick = async () => {
     const vermist = prompt(`${s.name} uit elkaar halen: alle stenen gaan naar je bakken.\nHoeveel procent is naar schatting kwijt?`, "0");
     if (vermist === null) return;
@@ -551,21 +560,16 @@ function externHtml(e, s) {
   const pdfs = s.pdfs_lokaal || [];
   if (!e) return `<div class="blok"><h3>📘 Bouwplannen</h3><p class="hint">Nog niet opgehaald.</p>
     <button class="knop klein" id="ds-ophalen">Ophalen</button></div>
-    <div class="blok"><h3>💶 Waarde</h3><p class="hint">—</p></div><div class="blok"><h3>💎 Zeldzaamheid</h3><p class="hint">—</p></div>`;
-  const bl = e.bricklink, bs = e.brickset, z = e.zeldzaamheid;
-  const rij = (l, x) => x ? `<span>${l}</span><b>${euro(x.gem)} <small class="hint">(${euro(x.min)} – ${euro(x.max)}, ${nl(x.stuks)} st.)</small></b>` : "";
-  return `
-    <div class="blok"><h3>📘 Bouwplannen</h3>
-      ${e.instructies.length ? `<ul>${e.instructies.map(i => `<li><a href="${esc(i.url)}" target="_blank">${esc(i.titel)}</a> <small class="hint">${esc(i.bron)}</small></li>`).join("")}</ul>` : `<p class="hint">Geen PDF's gevonden. Probeer de LEGO-link hierboven.</p>`}
-      ${pdfs.length ? `<p><b>Op schijf:</b></p><ul>${pdfs.map(p => `<li><a href="${esc(p)}" target="_blank">${esc(p.split("/").pop())}</a></li>`).join("")}</ul>` : ""}
-      <div class="formrij"><button class="knop klein" id="ds-ophalen">⟳ Opnieuw</button>
-      ${e.instructies.length ? `<button class="knop donker klein" id="ds-pdf">💾 PDF's opslaan</button>` : ""}</div>
-      <small class="hint">Opgehaald ${esc(e.opgehaald)}</small></div>
     <div class="blok"><h3>💶 Waarde</h3>
-      ${bl ? `<div class="prijs">${rij("Nieuw (verkocht)", bl.nieuw_verkocht)}${rij("Gebruikt (verkocht)", bl.gebruikt_verkocht)}
-        <span>Te koop</span><b>${nl((bl.nieuw_aanbod || {}).partijen)} nieuw · ${nl((bl.gebruikt_aanbod || {}).partijen)} gebruikt</b></div>
-        <small class="hint">BrickLink, laatste 6 maanden</small>` : `<p class="hint">Stel BrickLink in onder Instellingen voor marktwaarde, of bekijk de BrickLink-prijsgids.</p>`}
-      ${bs && bs.adviesprijs ? `<p>Adviesprijs: <b>${bs.adviesprijs.bedrag}</b> <small class="hint">(${bs.adviesprijs.land})</small></p>` : ""}
+      <div class="prijs">
+        <span>Winkelprijs</span><b>${e.winkelprijs ? euro(e.winkelprijs) : "—"}${bs && bs.adviesprijs && bs.adviesprijs.valuta !== "EUR" ? ` <small class="hint">(${bs.adviesprijs.valuta} ${bs.adviesprijs.bedrag})</small>` : ""}</b>
+        ${bl ? `${rij("Nieuw (verkocht)", bl.nieuw_verkocht)}${rij("Gebruikt (verkocht)", bl.gebruikt_verkocht)}
+        <span>Nu te koop</span><b>${nl((bl.nieuw_aanbod || {}).partijen)} nieuw · ${nl((bl.gebruikt_aanbod || {}).partijen)} gebruikt
+          ${(bl.gebruikt_aanbod || bl.nieuw_aanbod) ? `<small class="hint">vanaf ${euro(Math.min(...[bl.nieuw_aanbod, bl.gebruikt_aanbod].filter(Boolean).map(x => x.min || 1e9)))}</small>` : ""}</b>` : ""}
+      </div>
+      ${bl ? `<small class="hint">${esc(bl.bron || "BrickLink")}, laatste 6 maanden, omgerekend naar euro</small>`
+           : `<p class="hint">Geen marktwaarde opgehaald – zie de BrickLink-prijsgids hierboven.</p>`}
+      ${!e.winkelprijs ? `<p class="hint">${bs ? "Brickset kent geen winkelprijs voor deze set." : "Winkelprijs: vul onder Instellingen een gratis Brickset-sleutel in."}</p>` : ""}
       ${bs ? `<p class="hint">${bs.eigenaren ? nl(bs.eigenaren) + " eigenaren op Brickset · " : ""}${bs.beschikbaarheid || ""}</p>` : ""}
     </div>
     <div class="blok"><h3>💎 Zeldzaamheid</h3>

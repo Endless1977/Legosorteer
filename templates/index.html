@@ -21,6 +21,7 @@
     <button data-tab="inventaris"><span class="ic">▦</span>Inventaris</button>
     <button data-tab="zoeken"><span class="ic">⌕</span>Zoeken</button>
     <button data-tab="bouwen"><span class="ic">⚒</span>Bouwen</button>
+    <button data-tab="builder"><span class="ic">▤</span>Builder</button>
     <button data-tab="instellingen"><span class="ic">⚙</span>Instellingen</button>
     <button data-tab="info"><span class="ic">i</span>Info</button>
   </nav>
@@ -85,7 +86,7 @@
         <div class="stats">
           <div class="stat"><span class="st-ic oranje">▦</span><div><small>Stenen in bakken</small><b id="s-stenen">0</b></div></div>
           <div class="stat"><span class="st-ic groen">✓</span><div><small>Mijn sets</small><b id="s-sets">0</b></div></div>
-          <div class="stat"><span class="st-ic wit">€</span><div><small>Waarde (gebruikt)</small><b id="s-waarde">—</b></div></div>
+          <div class="stat"><span class="st-ic wit">€</span><div><small>Waarde collectie</small><b id="s-waarde">—</b></div></div>
         </div>
       </div>
       <h3>Aantal per kleur</h3>
@@ -208,6 +209,58 @@
   <div class="bouw-lijst" id="b-resultaten"></div>
 </section>
 
+<!-- ================================================================ BUILDER -->
+<section id="tab-builder" class="tab">
+  <div class="builder">
+    <aside class="paneel b-sets">
+      <h2>▤ Builder</h2>
+      <button class="knop klein" id="hl-alles">⇩ Handleidingen van al mijn sets downloaden</button>
+      <div class="hl-status hint" id="hl-status"></div>
+      <div class="b-setlijst" id="b-setlijst"></div>
+    </aside>
+    <div class="paneel bureau-paneel" id="bureau-paneel">
+      <div class="b-balk">
+        <div class="b-titel"><b id="b-titel">Kies een set</b><small id="b-voortgang"></small></div>
+        <select id="b-boekje" title="Boekje"></select>
+        <div class="groep">
+          <button class="ik" id="b-vorige" title="Vorige pagina (←)">◀</button>
+          <input id="b-pagina" type="number" min="1" value="1" title="Pagina"><span id="b-van">/ 0</span>
+          <button class="ik" id="b-volgende" title="Volgende pagina (→)">▶</button>
+        </div>
+        <div class="groep">
+          <button class="ik" id="b-uit" title="Uitzoomen (−)">−</button>
+          <span id="b-zoom" class="zoomtekst">100%</span>
+          <button class="ik" id="b-in" title="Inzoomen (+)">+</button>
+          <button class="ik" id="b-l15" title="Linksom draaien (Shift+R)">⟲</button>
+          <button class="ik" id="b-r15" title="Rechtsom draaien (R)">⟳</button>
+          <button class="ik" id="b-passend" title="Passend maken en rechtzetten (0)">⤢</button>
+        </div>
+        <div class="groep">
+          <button class="ik actief" id="b-hand" title="Schuiven (H)">✋</button>
+          <button class="ik" id="b-vink" title="Stappen afvinken (V)">✓</button>
+        </div>
+        <button class="knop klein donker" id="b-klaar" title="Pagina als klaar markeren">☐ Pagina klaar</button>
+        <button class="knop klein" id="b-klaar-volgende" title="Klaar en door (spatie)">✓ Klaar &amp; volgende</button>
+        <button class="ik" id="b-scherm" title="Volledig scherm (F)">⛶</button>
+      </div>
+      <div class="bureau" id="bureau">
+        <div class="papier verborgen" id="papier">
+          <canvas id="pdf-canvas"></canvas>
+          <div class="vinklaag" id="vinklaag"></div>
+          <div class="stempel">✓ KLAAR</div>
+        </div>
+        <div class="b-leeg" id="b-leeg">
+          <div class="leeg-steen"></div>
+          <p>Kies links een set om de handleiding te openen.</p>
+        </div>
+        <div class="b-laden verborgen" id="b-laden"><span class="laden">Pagina laden…</span></div>
+        <div class="b-hint">Slepen = schuiven · scrollwiel = zoomen · Shift+scroll of rechts-slepen = draaien · dubbelklik = vinkje · twee vingers = knijpen/draaien</div>
+      </div>
+      <div class="b-strip" id="b-strip"></div>
+    </div>
+  </div>
+</section>
+
 <!-- ================================================================ INSTELLINGEN -->
 <section id="tab-instellingen" class="tab">
   <div class="kolommen">
@@ -225,23 +278,27 @@
       <div class="formrij"><button class="knop donker" id="db-online">⟳ Database online bijwerken</button></div>
     </div>
     <div class="paneel">
-      <h2>Bronnen (optioneel)</h2>
-      <p class="hint">Zonder sleutels werkt alles behalve waarde en extra PDF-links. LEGO-bouwinstructies worden zonder sleutel van lego.com gehaald.</p>
+      <h2>Bronnen</h2>
+      <p class="hint">Handleidingen komen van LEGO.com, marktwaarde van de openbare BrickLink-prijsgids (geen account nodig),
+        winkelprijs van Brickset. Alle bedragen in euro (dagkoers ECB).</p>
       <form id="inst-form" autocomplete="off">
         <label class="schakel"><span>Bouwinstructies van LEGO.com ophalen</span><input type="checkbox" name="lego_scrapen"><b></b></label>
         <label class="schakel"><span>Automatisch documentatie zoeken bij nieuwe set</span><input type="checkbox" name="auto_documentatie"><b></b></label>
-        <label class="schakel"><span>PDF's meteen opslaan op schijf</span><input type="checkbox" name="auto_pdf"><b></b></label>
-        <h3>Brickset <a href="https://brickset.com/tools/webservices/requestkey" target="_blank">sleutel aanvragen</a></h3>
+        <label class="schakel"><span>Handleidingen van al mijn sets automatisch downloaden</span><input type="checkbox" name="auto_handleidingen"><b></b></label>
+        <label class="schakel"><span>Marktwaarde van BrickLink-prijsgids (openbare pagina)</span><input type="checkbox" name="prijsgids"><b></b></label>
+        <h3>Brickset – winkelprijs en extra handleidingen <a href="https://brickset.com/tools/webservices/requestkey" target="_blank">gratis sleutel aanvragen</a></h3>
         <input name="brickset_key" placeholder="Brickset API key">
-        <h3>BrickLink (waarde) <a href="https://www.bricklink.com/v2/api/register_consumer.page" target="_blank">API-toegang</a></h3>
-        <input name="bricklink_consumer_key" placeholder="Consumer key">
-        <input name="bricklink_consumer_secret" placeholder="Consumer secret">
-        <input name="bricklink_token" placeholder="Token value">
-        <input name="bricklink_token_secret" placeholder="Token secret">
-        <div class="formrij">
-          <label>Valuta <select name="valuta"><option>EUR</option><option>USD</option><option>GBP</option></select></label>
-          <label>Regio <select name="regio"><option value="europe">Europa</option><option value="north_america">Noord-Amerika</option><option value="asia">Azië</option></select></label>
-        </div>
+        <details class="uitklap">
+          <summary>BrickLink API (alleen voor BrickLink-verkopers)</summary>
+          <p class="hint">Niet nodig: zonder API leest de app de openbare prijsgids. Alleen invullen als je een verkopersaccount hebt.</p>
+          <input name="bricklink_consumer_key" placeholder="Consumer key">
+          <input name="bricklink_consumer_secret" placeholder="Consumer secret">
+          <input name="bricklink_token" placeholder="Token value">
+          <input name="bricklink_token_secret" placeholder="Token secret">
+          <div class="formrij">
+            <label>Regio <select name="regio"><option value="europe">Europa</option><option value="north_america">Noord-Amerika</option><option value="asia">Azië</option></select></label>
+          </div>
+        </details>
         <h3>Rebrickable API (alternatieve bouwwerken) <a href="https://rebrickable.com/api/" target="_blank">sleutel</a></h3>
         <input name="rebrickable_key" placeholder="Rebrickable API key">
         <div class="formrij"><button class="knop" type="submit">✓ Opslaan</button></div>
@@ -277,5 +334,6 @@
 <div class="toast verborgen" id="toast"></div>
 
 <script src="/static/app.js?v={{ versie }}"></script>
+<script type="module" src="/static/builder.js?v={{ versie }}"></script>
 </body>
 </html>
