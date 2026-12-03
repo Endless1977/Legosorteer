@@ -1,0 +1,9 @@
+title: Legosorteer
+description: "Scan • Herken • Bouw: beheer je LEGO-sets en losse stenen"
+theme: jekyll-theme-time-machine
+lang: nl
+
+# De app (index.html, scan.html) heeft geen front matter en wordt
+# ongewijzigd gekopieerd. Alleen de .md-pagina's krijgen het thema.
+exclude:
+  - README.md
