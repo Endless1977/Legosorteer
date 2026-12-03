@@ -7,17 +7,17 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Legosorteer Scanner</title>
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/static/icon-192.png">
-<link rel="apple-touch-icon" href="/static/icon-192.png">
-<link rel="stylesheet" href="/static/app.css?v={{ versie }}">
-<link rel="stylesheet" href="/static/scan.css?v={{ versie }}">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="static/icon-192.png">
+<link rel="apple-touch-icon" href="static/icon-192.png">
+<link rel="stylesheet" href="static/app.css?v={{ versie }}">
+<link rel="stylesheet" href="static/scan.css?v={{ versie }}">
 </head>
-<body class="mobiel">
+<body class="mobiel{% if html %} html-modus{% endif %}">
 <header class="m-kop">
   <div class="logo klein" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <div class="m-titel"><b>Legosorteer</b><small>Scan • Herken • Bouw</small></div>
-  <a class="knop donker klein" href="/">Volledige app</a>
+  <a class="knop donker klein" href="./">Volledige app</a>
 </header>
 
 <main class="m-main">
@@ -59,7 +59,7 @@
 
   <!-- BOUWEN -->
   <section class="m-tab" id="m-bouwen">
-    <a class="knop groot" href="/#builder">▤ Builder openen (handleidingen)</a>
+    <a class="knop groot" href="./#builder">▤ Builder openen (handleidingen)</a>
     <button class="knop donker" id="m-match" style="width:100%">⚒ Wat kan ik bouwen met mijn bakken?</button>
     <div id="m-match-res" class="m-lijst"></div>
   </section>
@@ -72,6 +72,8 @@
   <button data-m="m-bouwen"><span>⚒</span>Bouwen</button>
 </nav>
 <div class="toast verborgen" id="toast"></div>
-<script src="/static/scan.js?v={{ versie }}"></script>
+{% if html %}<script src="static/lokaal/gedeeld.js?v={{ versie }}"></script>
+<script src="static/lokaal/lokale-api.js?v={{ versie }}"></script>{% endif %}
+<script src="static/scan.js?v={{ versie }}"></script>
 </body>
 </html>

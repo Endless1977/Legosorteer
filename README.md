@@ -30,6 +30,25 @@
 - **Meest voor de hand liggend**: sets die je zelf hebt (gehad) en sets die een groot deel van je bakken verklaren komen bovenaan.
 - Losse-stenendoosjes (Supplemental, Bulk Bricks, Service Packs) worden standaard verborgen.
 
+## Twee versies
+
+| | **pc-versie** (Python, `start.bat`) | **HTML-versie** (browser, GitHub Pages) |
+|---|---|---|
+| Openen | dubbelklik `start.bat` | **https://endless1977.github.io/Legosorteer/** |
+| Installeren | Python nodig | niets: werkt in Chrome, Edge, op tablet en telefoon |
+| Database | Rebrickable-ZIP, map of online | Rebrickable-ZIP kiezen (ca. 10 seconden) |
+| Sets, bakken, zoeken, bouwen, bouwplan | ✓ | ✓ |
+| Builder (zoomen, draaien, afvinken) | ✓ | ✓ |
+| Handleidingen | automatisch van LEGO.com | zelf downloaden en in de Builder slepen |
+| Marktwaarde (BrickLink-prijsgids) | ✓ | – |
+| Winkelprijs (Brickset-sleutel) | ✓ | ✓ als Brickset het toestaat |
+| Tablet-scanner | via thuisnetwerk + QR-code | dezelfde link openen op de tablet |
+| Opslag | `data\` op je pc | in de browser (per apparaat) |
+
+Met **Instellingen › Gegevens overzetten** zet je sets, bakken, bouwvoortgang en eigen foto's over tussen de versies (en tussen pc en tablet). Het exportbestand werkt in beide richtingen; *samenvoegen* telt niets dubbel.
+
+![HTML-versie](screenshots/html_dashboard.png)
+
 ## Installatie (Windows)
 
 1. Installeer [Python](https://www.python.org/downloads/) (3.10 of nieuwer).
@@ -106,12 +125,16 @@ Alle sleutels zijn optioneel en worden alleen lokaal opgeslagen (`data/instellin
 ## Bestanden
 
 ```
-legosorteer.py   webserver + API (Flask)
+legosorteer.py   webserver + API (Flask) – pc-versie
+static/lokaal/   HTML-versie: dezelfde API, maar in de browser (IndexedDB + achtergrondproces voor de catalogus)
+tools/bouw_html.py  bouwt de HTML-versie in docs/ (na elke wijziging opnieuw draaien)
+docs/            de HTML-versie zoals GitHub Pages hem toont
 db.py            import van de Rebrickable-CSV's, zoeken, matching, bouwplan
 bronnen.py       LEGO, Brickset, BrickLink-prijsgids, ECB, Rebrickable API, Brickognize
 netwerk.py       thuisnetwerk: IP-adressen, eigen HTTPS-certificaat, QR-codes
 templates/scan.html, static/scan.js   tablet-scanner
 static/builder.js  handleiding-viewer (pdf.js, Apache-2.0, in static/vendor)
+static/vendor/   pdf.js (Apache-2.0), fflate (MIT), qrcode-generator (MIT)
 templates/       interface
 static/          stijl, script, wapen
 data/            database, instellingen, opgeslagen PDF's (niet in git)

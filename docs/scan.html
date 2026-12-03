@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1a30">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Legosorteer Scanner</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="static/icon-192.png">
+<link rel="apple-touch-icon" href="static/icon-192.png">
+<link rel="stylesheet" href="static/app.css?v=1.5.0">
+<link rel="stylesheet" href="static/scan.css?v=1.5.0">
+</head>
+<body class="mobiel html-modus">
+<header class="m-kop">
+  <div class="logo klein" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <div class="m-titel"><b>Legosorteer</b><small>Scan • Herken • Bouw</small></div>
+  <a class="knop donker klein" href="./">Volledige app</a>
+</header>
+
+<main class="m-main">
+  <!-- SCANNEN -->
+  <section class="m-tab zichtbaar" id="m-scan">
+    <div class="m-camera" id="m-camera">
+      <video id="m-video" playsinline muted autoplay></video>
+      <img id="m-foto" class="verborgen" alt="">
+      <div class="m-kader"></div>
+      <div class="m-cam-leeg" id="m-cam-leeg">
+        <div class="leeg-steen"></div>
+        <p id="m-cam-tekst">Camera starten…</p>
+      </div>
+      <div class="m-cam-knoppen">
+        <label class="m-rond klein" title="Foto kiezen of maken">🖼<input type="file" id="m-bestand" accept="image/*" capture="environment" hidden></label>
+        <button class="m-rond" id="m-sluiter" title="Herken">⌖</button>
+        <button class="m-rond klein" id="m-wissel" title="Andere camera">⟲</button>
+      </div>
+    </div>
+    <div class="m-resultaat" id="m-resultaat"></div>
+    <div class="m-net">
+      <h3>Net toegevoegd</h3>
+      <div id="m-net"></div>
+    </div>
+  </section>
+
+  <!-- STENEN -->
+  <section class="m-tab" id="m-stenen">
+    <input class="m-zoek" id="m-part-q" placeholder="Partnummer, element-ID of naam" autocomplete="off" inputmode="search">
+    <div id="m-part-res" class="m-lijst"></div>
+    <div id="m-part-detail"></div>
+  </section>
+
+  <!-- SETS -->
+  <section class="m-tab" id="m-sets">
+    <input class="m-zoek" id="m-set-q" placeholder="Setnummer of trefwoorden (kasteel, galaxy explorer…)" autocomplete="off" inputmode="search">
+    <div id="m-set-res" class="m-lijst"></div>
+  </section>
+
+  <!-- BOUWEN -->
+  <section class="m-tab" id="m-bouwen">
+    <a class="knop groot" href="./#builder">▤ Builder openen (handleidingen)</a>
+    <button class="knop donker" id="m-match" style="width:100%">⚒ Wat kan ik bouwen met mijn bakken?</button>
+    <div id="m-match-res" class="m-lijst"></div>
+  </section>
+</main>
+
+<nav class="m-nav">
+  <button data-m="m-scan" class="actief"><span>📷</span>Scannen</button>
+  <button data-m="m-stenen"><span>🧱</span>Stenen</button>
+  <button data-m="m-sets"><span>📦</span>Sets</button>
+  <button data-m="m-bouwen"><span>⚒</span>Bouwen</button>
+</nav>
+<div class="toast verborgen" id="toast"></div>
+<script src="static/lokaal/gedeeld.js?v=1.5.0"></script>
+<script src="static/lokaal/lokale-api.js?v=1.5.0"></script>
+<script src="static/scan.js?v=1.5.0"></script>
+</body>
+</html>

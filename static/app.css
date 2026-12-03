@@ -293,7 +293,7 @@ input[type=checkbox]{accent-color:var(--cyaan)}
 .bureau-paneel{padding:0;overflow:hidden;display:flex;flex-direction:column;height:calc(100vh - 150px);min-height:520px}
 .bureau-paneel:fullscreen{height:100vh;border-radius:0}
 .b-balk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #1d4677;background:#081629}
-.b-titel{display:grid;margin-right:auto;min-width:160px}
+.b-titel{display:grid;margin-right:auto;min-width:120px;flex:1}
 .b-titel small{color:var(--dof)}
 .b-balk select{max-width:220px;padding:6px 8px}
 .groep{display:flex;gap:4px;align-items:center;background:#06101f;border:1px solid #1d4677;border-radius:9px;padding:3px}
@@ -355,3 +355,8 @@ input[type=checkbox]{accent-color:var(--cyaan)}
 .qr-kaart .qr{background:#fff;border-radius:10px;padding:10px;width:220px;height:220px}
 .qr-kaart .qr svg{width:100%;height:100%}
 .qr-kaart code{word-break:break-all;font-size:12px}
+
+.bureau.sleep-erin{outline:3px dashed var(--cyaan);outline-offset:-10px}
+label.ik{display:inline-grid;place-items:center;font-size:13px}
+body.html-modus .alleen-server{display:none!important}
+.b-balk{gap:6px}.b-balk .ik{min-width:30px}

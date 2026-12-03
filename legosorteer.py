@@ -24,7 +24,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("application/pdf", ".pdf")
 
-VERSIE = "1.4.0"
+VERSIE = "1.5.0"
 POORT = int(os.environ.get("LEGOSORTEER_POORT", "5077"))
 HTTPS_POORT = POORT + 1
 INST_PAD = os.path.join(db.DATA, "instellingen.json")
@@ -240,6 +240,102 @@ def set_foto(set_num):
         info = db.set_info(con, set_num)
         db.actie(con, "foto", f"Eigen foto: {info['name'] if info else set_num}", set_num, f"/foto/{set_num}")
     return jsonify({"ok": True, "versie": int(os.path.getmtime(pad))})
+
+
+# ------------------------------------------------------------------ gegevens overzetten (pc <-> HTML-versie)
+
+@app.route("/api/uitwisseling", methods=["GET", "POST"])
+def uitwisseling():
+    if request.method == "GET":
+        with con_lock:
+            uit = {
+                "formaat": "legosorteer-uitwisseling", "versie": 1, "bron": "pc",
+                "gemaakt": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "mijn_sets": [dict(r) for r in con.execute(
+                    "SELECT set_num, aantal, staat, notitie, toegevoegd FROM mijn_sets")],
+                "bakken": [dict(r) for r in con.execute(
+                    "SELECT part_num, color_id, aantal, bak, toegevoegd FROM bak_onderdelen")],
+                "bouw_paginas": [{**dict(r), "vinkjes": json.loads(r["vinkjes"] or "[]")} for r in con.execute(
+                    "SELECT set_num, boekje, pagina, klaar, vinkjes, tijd FROM bouw_paginas")],
+                "bouw_positie": [{**dict(r), "beeld": json.loads(r["beeld"] or "{}")} for r in con.execute(
+                    "SELECT set_num, boekje, pagina, beeld, tijd FROM bouw_positie")],
+                "fotos": {},
+            }
+        if b(request.args.get("fotos")) and os.path.isdir(FOTO_MAP):
+            for f in os.listdir(FOTO_MAP):
+                naam, ext = os.path.splitext(f)
+                if ext.lower() in FOTO_EXT:
+                    mime = "image/jpeg" if ext.lower() in (".jpg", ".jpeg") else f"image/{ext[1:].lower()}"
+                    data = base64.b64encode(open(os.path.join(FOTO_MAP, f), "rb").read()).decode()
+                    uit["fotos"][naam] = f"data:{mime};base64,{data}"
+        return Response(json.dumps(uit), mimetype="application/json", headers={
+            "Content-Disposition": f"attachment; filename=legosorteer_{time.strftime('%Y-%m-%d')}.json"})
+
+    f = request.files.get("bestand")
+    if not f:
+        return jsonify({"fout": "Geen bestand ontvangen"}), 400
+    try:
+        d = json.loads(f.read().decode("utf-8-sig"))
+    except ValueError:
+        return jsonify({"fout": "Bestand is geen geldige JSON"}), 400
+    if d.get("formaat") != "legosorteer-uitwisseling":
+        return jsonify({"fout": "Dit is geen Legosorteer-exportbestand"}), 400
+    modus = request.form.get("modus", "samenvoegen")
+    n = {"sets": 0, "bakken": 0, "paginas": 0, "fotos": 0}
+    with con_lock:
+        if modus == "vervangen":
+            for t in ("mijn_sets", "bak_onderdelen", "bouw_paginas", "bouw_positie"):
+                con.execute(f"DELETE FROM {t}")
+        for m in d.get("mijn_sets", []):
+            con.execute("""INSERT INTO mijn_sets(set_num, aantal, staat, notitie, toegevoegd) VALUES(?,?,?,?,?)
+                ON CONFLICT(set_num) DO UPDATE SET aantal=excluded.aantal, staat=excluded.staat, notitie=excluded.notitie""",
+                        (m["set_num"], int(m.get("aantal") or 1), m.get("staat") or "gebouwd", m.get("notitie") or "",
+                         m.get("toegevoegd") or time.time()))
+            n["sets"] += 1
+        for r in d.get("bakken", []):
+            bak = r.get("bak") or ""
+            bestaand = con.execute("SELECT id FROM bak_onderdelen WHERE part_num=? AND color_id=? AND bak=?",
+                                   (r["part_num"], int(r["color_id"]), bak)).fetchone()
+            if bestaand:
+                con.execute("UPDATE bak_onderdelen SET aantal=? WHERE id=?", (int(r["aantal"]), bestaand[0]))
+            else:
+                con.execute("INSERT INTO bak_onderdelen(part_num, color_id, aantal, bak, toegevoegd) VALUES(?,?,?,?,?)",
+                            (r["part_num"], int(r["color_id"]), int(r["aantal"]), bak, r.get("toegevoegd") or time.time()))
+            n["bakken"] += 1
+        for p in d.get("bouw_paginas", []):
+            oud = con.execute("SELECT tijd FROM bouw_paginas WHERE set_num=? AND boekje=? AND pagina=?",
+                              (p["set_num"], p["boekje"], int(p["pagina"]))).fetchone()
+            if not oud or (p.get("tijd") or 0) >= (oud[0] or 0):
+                con.execute("""INSERT OR REPLACE INTO bouw_paginas(set_num, boekje, pagina, klaar, vinkjes, tijd)
+                    VALUES(?,?,?,?,?,?)""", (p["set_num"], p["boekje"], int(p["pagina"]), 1 if p.get("klaar") else 0,
+                                            json.dumps(p.get("vinkjes") or []), p.get("tijd") or time.time()))
+            n["paginas"] += 1
+        for p in d.get("bouw_positie", []):
+            oud = con.execute("SELECT tijd FROM bouw_positie WHERE set_num=?", (p["set_num"],)).fetchone()
+            if not oud or (p.get("tijd") or 0) >= (oud[0] or 0):
+                beeld = p.get("beeld")
+                con.execute("INSERT OR REPLACE INTO bouw_positie VALUES(?,?,?,?,?)",
+                            (p["set_num"], p.get("boekje"), int(p.get("pagina") or 1),
+                             beeld if isinstance(beeld, str) else json.dumps(beeld or {}), p.get("tijd") or time.time()))
+        con.commit()
+    for sn, data in (d.get("fotos") or {}).items():
+        try:
+            kop, inhoud = data.split(",", 1)
+            ext = {"image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}.get(kop[5:].split(";")[0], ".jpg")
+            if "/" in sn or "\\" in sn or sn.startswith("."):
+                continue
+            os.makedirs(FOTO_MAP, exist_ok=True)
+            oud = eigen_foto(sn)
+            if oud:
+                os.remove(oud)
+            with open(os.path.join(FOTO_MAP, sn + ext), "wb") as uitf:
+                uitf.write(base64.b64decode(inhoud))
+            n["fotos"] += 1
+        except (ValueError, OSError):
+            continue
+    with con_lock:
+        db.actie(con, "uitwisseling", "Gegevens geïmporteerd", f"{n['sets']} sets, {n['bakken']} bakregels, {n['paginas']} pagina's")
+    return jsonify({"ok": True, **n})
 
 
 # ------------------------------------------------------------------ status / database

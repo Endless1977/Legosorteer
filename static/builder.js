@@ -38,7 +38,7 @@ async function laadSets() {
   el.innerHTML = sets.length ? sets.map(s => {
     const v = s.voortgang;
     return `<div class="b-set ${B.set === s.set_num ? "actief" : ""}" data-set="${esc(s.set_num)}">
-      <img src="${esc(s.img_url || `/foto/${encodeURIComponent(s.set_num)}`)}" data-set="${esc(s.set_num)}" alt="" loading="lazy">
+      <img src="${esc(s.img_url || (window.LOKAAL ? window.fotoUrl(s.set_num) : `/foto/${encodeURIComponent(s.set_num)}`))}" data-set="${esc(s.set_num)}" alt="" loading="lazy">
       <div><b>${esc(s.name)}</b><small>${esc(s.set_num)} · ${s.boekjes ? `${s.boekjes} boekje${s.boekjes > 1 ? "s" : ""}` : "nog geen handleiding"}</small>
       ${v && v.totaal ? `<small>${v.procent}% gebouwd (${v.klaar}/${v.totaal} pag.)</small><div class="vg-balk"><i style="width:${v.procent}%"></i></div>` : ""}</div></div>`;
   }).join("") : `<p class="hint">Nog geen sets. Voeg ze toe onder Inventaris › Mijn sets.</p>`;
@@ -47,9 +47,9 @@ async function laadSets() {
 
 /* ------------------------------------------------------------ handleidingen downloaden */
 let hlTimer = null;
-$("#hl-alles").onclick = async () => {
+$("#hl-alles") && ($("#hl-alles").onclick = async () => {
   try { await api("/api/handleidingen/alles", {json: {}}); volgDownloads(); } catch (e) { melding(e.message, true); }
-};
+});
 async function volgDownloads() {
   clearInterval(hlTimer);
   const toon = async () => {
@@ -69,6 +69,24 @@ async function volgDownloads() {
   await toon();
   hlTimer = setInterval(toon, 1500);
 }
+
+/* ------------------------------------------------------------ PDF toevoegen (knop of slepen) */
+async function voegPdfsToe(bestanden) {
+  if (!B.set) return melding("Kies eerst links een set", true);
+  const pdfs = [...bestanden].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  if (!pdfs.length) return melding("Alleen PDF-bestanden", true);
+  for (const f of pdfs) {
+    const fd = new FormData(); fd.append("bestand", f, f.name);
+    try { await api(`/api/builder/${encodeURIComponent(B.set)}/upload`, {method: "POST", body: fd}); }
+    catch (x) { return melding(x.message, true); }
+  }
+  melding(`${pdfs.length} handleiding${pdfs.length > 1 ? "en" : ""} toegevoegd`);
+  laadSets(); open(B.set, true);
+}
+$("#b-pdf").onchange = e => { voegPdfsToe(e.target.files); e.target.value = ""; };
+bureau.addEventListener("dragover", e => { e.preventDefault(); bureau.classList.add("sleep-erin"); });
+bureau.addEventListener("dragleave", () => bureau.classList.remove("sleep-erin"));
+bureau.addEventListener("drop", e => { e.preventDefault(); bureau.classList.remove("sleep-erin"); voegPdfsToe(e.dataTransfer.files); });
 
 /* ------------------------------------------------------------ set openen */
 async function open(setNum, stil = false) {
@@ -98,19 +116,19 @@ function toonGeenHandleiding(setNum) {
   const leeg = $("#b-leeg");
   leeg.classList.remove("verborgen");
   const nr = setNum.replace(/-1$/, "");
-  leeg.innerHTML = `<div class="leeg-steen"></div><p>Voor deze set staat nog geen handleiding op je pc.</p>
-    <div class="formrij"><button class="knop" id="b-zoek-hl">⇩ Handleiding zoeken &amp; downloaden</button>
+  leeg.innerHTML = `<div class="leeg-steen"></div><p>Voor deze set is nog geen handleiding opgeslagen.<br><small>Sleep een PDF hierheen, of:</small></p>
+    <div class="formrij">${window.LOKAAL ? "" : `<button class="knop" id="b-zoek-hl">⇩ Handleiding zoeken &amp; downloaden</button>`}
     <label class="knop donker">⇪ Eigen PDF toevoegen<input type="file" id="b-upload" accept="application/pdf" hidden></label>
     <a class="knop donker" target="_blank" href="https://www.lego.com/nl-nl/service/building-instructions/${esc(nr)}">LEGO.com ↗</a></div>
     <p class="hint" id="b-zoek-status"></p>`;
-  $("#b-zoek-hl").onclick = async () => {
+  $("#b-zoek-hl") && ($("#b-zoek-hl").onclick = async () => {
     $("#b-zoek-status").textContent = "Zoeken en downloaden…";
     try {
       const e = await api(`/api/set/${encodeURIComponent(setNum)}/extern`, {json: {pdfs: true}});
       if (e.pdfs_lokaal && e.pdfs_lokaal.length) { laadSets(); open(setNum); }
       else $("#b-zoek-status").textContent = "Niet gevonden. " + Object.entries(e.fouten || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
     } catch (x) { $("#b-zoek-status").textContent = x.message; }
-  };
+  });
   $("#b-upload").onchange = async ev => {
     const f = ev.target.files[0]; if (!f) return;
     const fd = new FormData(); fd.append("bestand", f);
@@ -119,6 +137,15 @@ function toonGeenHandleiding(setNum) {
   };
 }
 
+function werkSetlijstBij(set, v) {
+  const k = $(`.b-set[data-set="${CSS.escape(set)}"]`);
+  if (!k || !v || !v.totaal) return;
+  const tekst = `${v.procent}% gebouwd (${v.klaar}/${v.totaal} pag.)`;
+  const smalls = $$("small", k);
+  if (smalls[1]) smalls[1].textContent = tekst;
+  else $("div", k).insertAdjacentHTML("beforeend", `<small>${tekst}</small><div class="vg-balk"><i></i></div>`);
+  const balk = $(".vg-balk i", k); if (balk) balk.style.width = v.procent + "%";
+}
 function toonVoortgang(v) {
   $("#b-voortgang").textContent = v && v.totaal ? `Gebouwd: ${v.procent}% · ${v.klaar} van ${v.totaal} pagina's klaar` : "";
 }
@@ -281,6 +308,7 @@ function bewaarPagina() {
     try {
       const r = await api(`/api/builder/${encodeURIComponent(set)}/pagina`, {json: {boekje, pagina, klaar: d.klaar, vinkjes: d.vinkjes}});
       toonVoortgang(r.voortgang);
+      werkSetlijstBij(set, r.voortgang);
     } catch (e) { melding("Opslaan mislukt: " + e.message, true); }
   }, 250);
 }

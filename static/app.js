@@ -8,8 +8,10 @@ const LEEG_IMG = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://
 const img = u => esc(u || LEEG_IMG);
 // setfoto: officiële foto heeft voorrang; ontbreekt die, dan eigen foto; anders een lege steen
 window.EIGEN = {};
+const HTML = !!window.LOKAAL;   // HTML-versie: alles draait in de browser
+const fotoBron = (sn, v = "") => HTML ? window.fotoUrl(sn) : `/foto/${encodeURIComponent(sn)}${v ? `?v=${v}` : ""}`;
 const setImg = (url, sn, extra = "") =>
-  `<img src="${esc(url || `/foto/${encodeURIComponent(sn)}`)}" data-set="${esc(sn)}" ${extra} alt="">`;
+  `<img src="${esc(url || fotoBron(sn))}" data-set="${esc(sn)}" ${extra} alt="">`;
 
 const FAMILIES = {
   "Rood": "#e3262b", "Geel": "#ffd21f", "Blauw": "#1e6fff", "Groen": "#1fbf4a", "Oranje": "#ff7a1a",
@@ -620,7 +622,15 @@ $("#inst-form").onsubmit = async e => {
   [...f.elements].forEach(el => { if (el.name) d[el.name] = el.type === "checkbox" ? el.checked : el.value; });
   try { await api("/api/instellingen", {json: d}); STATUS = await api("/api/status"); toast("Instellingen opgeslagen"); } catch (x) { fout(x); }
 };
+function toonHtmlTablet() {
+  const url = new URL("scan.html", location.href.split("#")[0]).href;
+  let qr = "";
+  try { const q = qrcode(0, "M"); q.addData(url); q.make(); qr = q.createSvgTag({cellSize: 6, margin: 2, scalable: true}); } catch { /* */ }
+  $("#nw-html").innerHTML = `<div class="qr-rij"><div class="qr-kaart"><h3>Scanner op de tablet</h3><div class="qr">${qr}</div>
+    <code>${esc(url)}</code><p class="hint">Tip: kies in Chrome <b>⋮ › Toevoegen aan startscherm</b>.</p></div></div>`;
+}
 async function laadNetwerk(post) {
+  if (HTML) return toonHtmlTablet();
   let d;
   try { d = await api("/api/netwerk", post ? {json: post} : {}); } catch (e) { $("#nw-info").textContent = e.message; return; }
   $("#nw-aan").checked = d.aan;
@@ -640,7 +650,26 @@ async function laadNetwerk(post) {
     <div class="formrij"><button class="knop donker klein" id="nw-sleutel">⟳ Nieuwe sleutel (ontkoppelt alle tablets)</button></div>`;
   $("#nw-sleutel").onclick = () => confirm("Alle gekoppelde apparaten moeten daarna opnieuw de QR-code scannen. Doorgaan?") && laadNetwerk({nieuwe_sleutel: true});
 }
-$("#nw-aan").onchange = e => laadNetwerk({aan: e.target.checked});
+$("#nw-aan") && ($("#nw-aan").onchange = e => laadNetwerk({aan: e.target.checked}));
+
+$("#ui-export").onclick = async () => {
+  const href = `/api/uitwisseling?fotos=${$("#ui-fotos").checked ? 1 : 0}`;
+  if (HTML) {   // de HTML-laag vangt /api-links op en maakt er een download van
+    const a = Object.assign(document.createElement("a"), {href}); document.body.appendChild(a); a.click(); a.remove();
+  } else location.href = href;
+};
+$("#ui-import").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const modus = $("#ui-modus").value;
+  if (modus === "vervangen" && !confirm("Al je huidige sets, bakken en bouwvoortgang worden vervangen door die uit het bestand. Doorgaan?")) { e.target.value = ""; return; }
+  const fd = new FormData(); fd.append("bestand", f); fd.append("modus", modus);
+  try {
+    const r = await api("/api/uitwisseling", {method: "POST", body: fd});
+    toast(`Geïmporteerd: ${r.sets} sets, ${r.bakken} bakregels, ${r.paginas} bouwpagina's${r.fotos ? `, ${r.fotos} foto's` : ""}`);
+    await laadFotos();
+  } catch (x) { fout(x); }
+  e.target.value = "";
+};
 
 async function toonDbStatus() {
   STATUS = await api("/api/status");
@@ -685,12 +714,12 @@ $("#db-bestand").onchange = async e => {
   } catch (x) { fout(x); }
   e.target.value = "";
 };
-$("#db-map-knop").onclick = async () => {
+$("#db-map-knop") && ($("#db-map-knop").onclick = async () => {
   try { await api("/api/db/importeer", {json: {map: $("#db-map").value}}); volgImport(); } catch (x) { fout(x); }
-};
-$("#db-online").onclick = async () => {
+});
+$("#db-online") && ($("#db-online").onclick = async () => {
   try { await api("/api/db/importeer", {json: {online: true}}); volgImport(); } catch (x) { fout(x); }
-};
+});
 
 // kapotte of onbereikbare afbeeldingen: setfoto -> eigen foto -> lege steen
 function markeerFoto(el, soort) {
@@ -705,7 +734,7 @@ document.addEventListener("error", e => {
   const sn = t.dataset.set;
   if (sn && window.EIGEN[sn] && !t.dataset.eigen) {
     t.dataset.eigen = 1;
-    t.src = `/foto/${encodeURIComponent(sn)}?v=${window.EIGEN[sn]}`;
+    t.src = fotoBron(sn, window.EIGEN[sn]);
     markeerFoto(t, "eigen");
     return;
   }
@@ -734,7 +763,7 @@ function kiesFoto(sn) {
       $$(`img[data-set="${CSS.escape(sn)}"]`).forEach(im => {
         if (im.dataset.fb || im.dataset.eigen) {
           delete im.dataset.fb; im.dataset.eigen = 1;
-          im.src = `/foto/${encodeURIComponent(sn)}?v=${r.versie}`;
+          im.src = fotoBron(sn, r.versie);
           markeerFoto(im, "eigen");
         }
       });
