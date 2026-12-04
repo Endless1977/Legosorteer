@@ -24,7 +24,7 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("application/pdf", ".pdf")
 
-VERSIE = "1.5.0"
+VERSIE = "1.6.0"
 POORT = int(os.environ.get("LEGOSORTEER_POORT", "5077"))
 HTTPS_POORT = POORT + 1
 INST_PAD = os.path.join(db.DATA, "instellingen.json")
@@ -42,7 +42,8 @@ STANDAARD = {
 GEHEIM = [k for k in STANDAARD if k.endswith(("_key", "_secret", "_token"))]
 INTERN = {"toegangssleutel"}   # niet via het instellingenformulier
 
-app = Flask(__name__)
+app = Flask(__name__, template_folder=os.path.join(db.BRONNEN_MAP, "templates"),
+            static_folder=os.path.join(db.BRONNEN_MAP, "static"))
 LOG_PAD = os.path.join(db.DATA, "fouten.log")
 
 
@@ -147,6 +148,15 @@ def manifest():
         "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
                   {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}],
     })
+
+
+@app.route("/api/afsluiten", methods=["POST"])
+def afsluiten():
+    """Programma stoppen (nodig voor de Mac-app, die geen venster heeft)."""
+    if not van_deze_pc():
+        return jsonify({"fout": "Alleen op de pc zelf"}), 403
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return jsonify({"ok": True})
 
 
 @app.route("/api/netwerk", methods=["GET", "POST"])
@@ -1054,8 +1064,23 @@ def start_https(host):
         print(f"  (HTTPS niet gestart: {e})")
 
 
+def draait_al():
+    """Draait Legosorteer al? Dan alleen de browser openen in plaats van een tweede keer starten."""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(0.5)
+    try:
+        return s.connect_ex(("127.0.0.1", POORT)) == 0
+    finally:
+        s.close()
+
+
 if __name__ == "__main__":
     url = f"http://127.0.0.1:{POORT}"
+    if draait_al():
+        print(f"Legosorteer draait al – browser openen op {url}")
+        webbrowser.open(url)
+        raise SystemExit(0)
     import platform
     import sqlite3
     i = inst()
@@ -1068,7 +1093,8 @@ if __name__ == "__main__":
         start_https(host)
         for ip in netwerk.lan_ips():
             print(f"Tablet/telefoon: http://{ip}:{POORT}/scan" + (f"  of  https://{ip}:{HTTPS_POORT}/scan" if SERVER_INFO["https"] else ""))
-        print("  Koppelen: Instellingen › Tablet & telefoon › scan de QR-code. Sta Python toe in de Windows-firewall (privénetwerk).")
+        print("  Koppelen: Instellingen › Tablet & telefoon › scan de QR-code. Sta Python/Legosorteer toe in de firewall"
+              " (Windows: privénetwerk, Mac: 'Sta inkomende verbindingen toe').")
     if i["auto_handleidingen"] and db.catalogus_aanwezig(con):
         threading.Timer(4, download_alle_handleidingen).start()
     if not os.environ.get("LEGOSORTEER_GEEN_BROWSER"):

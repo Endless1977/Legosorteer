@@ -28,8 +28,10 @@ def main():
     with open(os.path.join(BASIS, "static", "lokaal", "gedeeld.js"), "w", encoding="utf-8") as f:
         f.write(gedeeld)
 
-    if os.path.isdir(DOCS):
-        shutil.rmtree(DOCS)
+    # alleen wat dit script zelf maakt vervangen; eigen bestanden in docs/ (zoals _config.yml en info.md) blijven staan
+    os.makedirs(DOCS, exist_ok=True)
+    if os.path.isdir(os.path.join(DOCS, "static")):
+        shutil.rmtree(os.path.join(DOCS, "static"))
     shutil.copytree(os.path.join(BASIS, "static"), os.path.join(DOCS, "static"))
     env = Environment(loader=FileSystemLoader(os.path.join(BASIS, "templates")))
     for naam, doel in (("index.html", "index.html"), ("scan.html", "scan.html")):
@@ -42,7 +44,6 @@ def main():
                           {"src": "static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
     with open(os.path.join(DOCS, "manifest.webmanifest"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=1)
-    open(os.path.join(DOCS, ".nojekyll"), "w").close()
     print(f"HTML-versie {versie} gebouwd in {DOCS}")
 
 

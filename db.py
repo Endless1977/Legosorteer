@@ -11,6 +11,7 @@ import io
 import json
 import os
 import sqlite3
+import sys
 import threading
 import time
 from collections import defaultdict
@@ -18,7 +19,24 @@ from collections import defaultdict
 import requests
 
 BASIS = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(BASIS, "data")
+# als losse app (PyInstaller): templates/static zitten in de app, gegevens in de gebruikersmap
+BEVROREN = getattr(sys, "frozen", False)
+BRONNEN_MAP = getattr(sys, "_MEIPASS", BASIS)
+
+
+def _data_map():
+    if os.environ.get("LEGOSORTEER_DATA"):
+        return os.environ["LEGOSORTEER_DATA"]
+    if not BEVROREN:
+        return os.path.join(BASIS, "data")
+    if sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Application Support/Legosorteer")
+    if os.name == "nt":
+        return os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "Legosorteer")
+    return os.path.expanduser("~/.local/share/legosorteer")
+
+
+DATA = _data_map()
 DOWNLOADS = os.path.join(DATA, "downloads")
 DB_PAD = os.path.join(DATA, "legosorteer.db")
 CDN = "https://cdn.rebrickable.com/media/downloads/{}.csv.gz"

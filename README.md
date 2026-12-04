@@ -32,10 +32,10 @@
 
 ## Twee versies
 
-| | **pc-versie** (Python, `start.bat`) | **HTML-versie** (browser, GitHub Pages) |
+| | **pc-versie** (Windows / Mac) | **HTML-versie** (browser, GitHub Pages) |
 |---|---|---|
-| Openen | dubbelklik `start.bat` | **https://endless1977.github.io/Legosorteer/** |
-| Installeren | Python nodig | niets: werkt in Chrome, Edge, op tablet en telefoon |
+| Openen | Windows: `start.bat` · Mac: **Legosorteer.app** of `start.command` | **https://endless1977.github.io/Legosorteer/** |
+| Installeren | Windows: Python · Mac: app downloaden | niets: werkt in Chrome, Edge, Safari, op tablet en telefoon |
 | Database | Rebrickable-ZIP, map of online | Rebrickable-ZIP kiezen (ca. 10 seconden) |
 | Sets, bakken, zoeken, bouwen, bouwplan | ✓ | ✓ |
 | Builder (zoomen, draaien, afvinken) | ✓ | ✓ |
@@ -48,6 +48,20 @@
 Met **Instellingen › Gegevens overzetten** zet je sets, bakken, bouwvoortgang en eigen foto's over tussen de versies (en tussen pc en tablet). Het exportbestand werkt in beide richtingen; *samenvoegen* telt niets dubbel.
 
 ![HTML-versie](screenshots/html_dashboard.png)
+
+## Installatie op de Mac
+
+**Kant-en-klare app (aanbevolen):**
+1. Ga naar [Releases](https://github.com/Endless1977/Legosorteer/releases/latest) en download de zip voor jouw Mac:
+   `Legosorteer-mac-apple-silicon.zip` (M1/M2/M3/M4, Apple-menu › Over deze Mac › Chip) of `Legosorteer-mac-intel.zip`.
+2. Pak uit en sleep **Legosorteer** naar **Programma's**.
+3. Eerste keer: **rechtsklik › Open › Open**. Lukt dat niet: Systeeminstellingen › Privacy en beveiliging › **Open toch**.
+   (De app is niet bij Apple geregistreerd; daarom vraagt macOS dit één keer.)
+4. Legosorteer opent in je browser. Er is geen venster: stoppen doe je via **Info › Legosorteer afsluiten**.
+
+Je gegevens staan in `~/Library/Application Support/Legosorteer` en blijven bewaard als je de app vervangt door een nieuwere versie.
+
+**Of met Python:** download de broncode, dubbelklik **`start.command`** (eerste keer: rechtsklik › Open). Heb je nog geen Python, dan opent de downloadpagina van python.org.
 
 ## Installatie (Windows)
 

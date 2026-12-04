@@ -671,6 +671,12 @@ $("#ui-import").onchange = async e => {
   e.target.value = "";
 };
 
+$("#afsluiten") && ($("#afsluiten").onclick = async () => {
+  if (!confirm("Legosorteer afsluiten? Je kunt het programma later gewoon weer starten.")) return;
+  try { await api("/api/afsluiten", {json: {}}); } catch { /* */ }
+  document.body.innerHTML = `<div style="display:grid;place-items:center;height:100vh;color:#8fb0d0;font-size:20px">Legosorteer is afgesloten. Je kunt dit tabblad sluiten.</div>`;
+});
+
 async function toonDbStatus() {
   STATUS = await api("/api/status");
   $("#db-status").textContent = STATUS.catalogus

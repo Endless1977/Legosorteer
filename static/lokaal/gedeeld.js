@@ -1,6 +1,6 @@
 /* gegenereerd door tools/bouw_html.py - niet met de hand aanpassen */
 window.LS_GEDEELD = {
- "VERSIE": "1.5.0",
+ "VERSIE": "1.6.0",
  "SYNONIEMEN": {
   "kasteel": [
    "castle"

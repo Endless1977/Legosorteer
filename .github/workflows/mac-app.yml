@@ -1,0 +1,76 @@
+# Bouwt Legosorteer.app voor de Mac (Apple Silicon en Intel) en zet hem bij de release van deze versie.
+name: Mac-app bouwen
+
+on:
+  push:
+    branches: [main]
+    paths: ["*.py", "templates/**", "static/**", "requirements.txt", ".github/workflows/mac-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bouw:
+    strategy:
+      matrix:
+        include:
+          - runner: macos-14   # Apple Silicon (M1/M2/M3/M4)
+            soort: apple-silicon
+          - runner: macos-13   # Intel
+            soort: intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pakketten
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Versie
+        id: versie
+        run: echo "versie=$(python -c "import re;print(re.search(r'VERSIE = \"([^\"]+)\"', open('legosorteer.py').read()).group(1))")" >> "$GITHUB_OUTPUT"
+      - name: Icoon
+        run: |
+          mkdir Legosorteer.iconset
+          for s in 16 32 64 128 256 512; do
+            sips -z $s $s static/icon-512.png --out Legosorteer.iconset/icon_${s}x${s}.png >/dev/null
+          done
+          for s in 16 32 128 256; do cp Legosorteer.iconset/icon_$((s*2))x$((s*2)).png Legosorteer.iconset/icon_${s}x${s}@2x.png; done
+          cp static/icon-512.png Legosorteer.iconset/icon_512x512@2x.png
+          iconutil -c icns Legosorteer.iconset -o Legosorteer.icns
+      - name: App bouwen
+        run: |
+          pyinstaller --noconfirm --windowed --name Legosorteer --icon Legosorteer.icns \
+            --osx-bundle-identifier nl.endless.legosorteer \
+            --add-data "templates:templates" --add-data "static:static" \
+            --collect-submodules cryptography --hidden-import qrcode.image.svg \
+            legosorteer.py
+          /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string ${{ steps.versie.outputs.versie }}" dist/Legosorteer.app/Contents/Info.plist || \
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.versie.outputs.versie }}" dist/Legosorteer.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Legosorteer gebruikt de camera om stenen te herkennen.'" dist/Legosorteer.app/Contents/Info.plist || true
+          codesign --force --deep --sign - dist/Legosorteer.app
+          ditto -c -k --keepParent dist/Legosorteer.app Legosorteer-mac-${{ matrix.soort }}.zip
+      - name: Snelle test
+        run: |
+          LEGOSORTEER_GEEN_BROWSER=1 LEGOSORTEER_DATA="$RUNNER_TEMP/lsdata" dist/Legosorteer.app/Contents/MacOS/Legosorteer &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5077/api/status && break; sleep 1; done
+          curl -sf http://127.0.0.1:5077/ | grep -q Legosorteer
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:5077/api/afsluiten
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Legosorteer-mac-${{ matrix.soort }}
+          path: Legosorteer-mac-${{ matrix.soort }}.zip
+      - name: Bij release zetten
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.versie.outputs.versie }}
+          name: Legosorteer ${{ steps.versie.outputs.versie }}
+          body: |
+            **Mac:** download de zip voor jouw Mac (Apple Silicon = M1/M2/M3/M4, anders Intel), pak uit en sleep Legosorteer naar Programma's.
+            Eerste keer openen: rechtsklik › Open (of Systeeminstellingen › Privacy en beveiliging › Open toch).
+            **Windows:** download de broncode en dubbelklik start.bat. **Browser:** https://endless1977.github.io/Legosorteer/
+          files: Legosorteer-mac-${{ matrix.soort }}.zip
+          make_latest: true
