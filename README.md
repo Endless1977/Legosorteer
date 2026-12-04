@@ -43,7 +43,7 @@
 | Marktwaarde (BrickLink-prijsgids) | ✓ | – |
 | Winkelprijs (Brickset-sleutel) | ✓ | ✓ als Brickset het toestaat |
 | Tablet-scanner | via thuisnetwerk + QR-code | dezelfde link openen op de tablet |
-| Opslag | `data\` op je pc | in de browser (per apparaat) |
+| Opslag | `data\` naast het programma (Mac-app: `~/Library/Application Support/Legosorteer`) | in de browser (per apparaat) |
 
 Met **Instellingen › Gegevens overzetten** zet je sets, bakken, bouwvoortgang en eigen foto's over tussen de versies (en tussen pc en tablet). Het exportbestand werkt in beide richtingen; *samenvoegen* telt niets dubbel.
 
