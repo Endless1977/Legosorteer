@@ -13,11 +13,12 @@ permissions:
 jobs:
   bouw:
     strategy:
+      fail-fast: false   # als één Mac-soort mislukt, wordt de andere toch gebouwd
       matrix:
         include:
-          - runner: macos-14   # Apple Silicon (M1/M2/M3/M4)
+          - runner: macos-15         # Apple Silicon (M1/M2/M3/M4)
             soort: apple-silicon
-          - runner: macos-13   # Intel
+          - runner: macos-15-intel   # Intel
             soort: intel
     runs-on: ${{ matrix.runner }}
     steps:
